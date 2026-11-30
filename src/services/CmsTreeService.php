@@ -140,6 +140,10 @@ class CmsTreeService extends AbstractCmsService
             'published' => $tree->active === 'Y',
         ]);
         if ($details) {
+            if (\Yii::$app->request instanceof \yii\web\Request) {
+                $route = \skeeks\cms\backend\helpers\BackendUrlHelper::createByParams(['/cms/admin-tree/update', 'pk' => $tree->id]);
+                $data['edit_url'] = \yii\helpers\Url::to($route->url, true);
+            }
             $data['properties'] = $this->relatedValues($tree);
             $data['property_definitions'] = array_map([$this, 'propertyData'], $tree->relatedProperties);
         }

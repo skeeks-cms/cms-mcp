@@ -247,7 +247,8 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             'enum' => [301, 302],
             'description' => 'HTTP status for an internal section redirect.',
         ];
-        $schema['properties']['attributes']['description'] = 'Safe cms_tree attributes; redirect_tree_id and redirect_code are supported.';
+        $schema['properties']['attributes']['description'] = 'Section fields, including code, description_short, description_full, description_short_type, description_full_type, view_file, seo_h1, meta_title, redirect_tree_id and redirect_code.';
+        $schema['properties']['properties']['description'] = 'Values of additional properties defined for the section type. Standard section fields belong in attributes.';
         return $schema;
     }
 
