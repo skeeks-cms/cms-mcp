@@ -93,10 +93,23 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
             $document = \Yii::createObject($this->documentServiceConfig);
             $tools = array_merge($tools, $this->crud('shop_bill', 'счёта', 'cms.finance', $bill, 'bill', 'billStats'));
             $tools = array_merge($tools, $this->crud('shop_bill_item', 'позиции счёта', 'cms.finance', $bill, 'item'));
-            $tools = array_merge($tools, $this->crud('shop_payment', 'платежа', 'cms.finance', \Yii::createObject($this->paymentServiceConfig), 'payment', 'paymentStats', [
+            $payment = \Yii::createObject($this->paymentServiceConfig);
+            $tools = array_merge($tools, $this->crud('shop_payment', 'платежа', 'cms.finance', $payment, 'payment', 'paymentStats', [
                 'list' => $this->paymentListSchema(),
                 'stats' => $this->paymentStatsSchema(),
             ]));
+            if (class_exists('skeeks\\cms\\shop\\payment\\PaymentAllocator') && method_exists($payment, 'paymentAllocate')) {
+                $tools[] = $this->tool('shop_payment_allocate',
+                    'Разнести платёж по счетам суммами. mode=auto — сначала старые неоплаченные счета клиента в валюте платежа, не хватило — последний оплачен частично, остаток входящего платежа — аванс клиента; mode=manual — amounts {shop_bill_id: сумма} задаёт всю разноску платежа (счёт не из списка или с 0 отвязывается). Без confirm — предпросмотр, ничего не сохраняется; с confirm=true и idempotency_key — запись, повтор с тем же ключом ничего не меняет. Счёт становится оплаченным, когда оплаты по нему хватает на всю сумму.',
+                    'cms.finance.write', [$payment, 'paymentAllocate'],
+                    $this->object([
+                        'id' => ['type' => 'integer', 'description' => 'ID платежа.'],
+                        'mode' => ['type' => 'string', 'enum' => ['auto', 'manual']],
+                        'amounts' => ['type' => 'object', 'additionalProperties' => ['type' => ['number', 'string']], 'description' => 'Для mode=manual: {shop_bill_id: сумма}.'],
+                        'confirm' => ['type' => 'boolean'],
+                        'idempotency_key' => ['type' => 'string', 'description' => 'Обязателен при confirm=true; новый на каждую новую разноску.'],
+                    ], ['id']));
+            }
             $tools = array_merge($tools, $this->crud('shop_document', 'документа', 'cms.finance', $document, 'document', 'documentStats'));
             $tools = array_merge($tools, $this->crud('shop_document_item', 'позиции документа', 'cms.finance', $document, 'item'));
             $tools = array_merge($tools, $this->crud('shop_check', 'чека', 'cms.finance', \Yii::createObject($this->checkServiceConfig), 'check', 'checkStats'));

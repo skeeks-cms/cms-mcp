@@ -2,7 +2,9 @@
 
 namespace skeeks\cms\mcp\services;
 
+use skeeks\cms\shop\models\ShopBill2payment;
 use skeeks\cms\shop\models\ShopPayment;
+use skeeks\cms\shop\payment\PaymentAllocator;
 use skeeks\cms\models\CmsUser;
 use skeeks\cms\rbac\CmsManager;
 use yii\base\Exception;
@@ -15,7 +17,91 @@ class ShopPaymentService extends AbstractCmsService
     {
         return $this->page($this->paymentQuery($a)->orderBy(['id' => SORT_DESC]), $a);
     }
-    public function paymentGet(array $a): array { return $this->withRelations($this->findAllowed(ShopPayment::class, $a), ['company', 'cmsUser', 'bills', 'deals', 'senderContractor', 'receiverContractor']); }
+    public function paymentGet(array $a): array
+    {
+        $m = $this->findAllowed(ShopPayment::class, $a);
+        $result = $this->withRelations($m, ['company', 'cmsUser', 'bills', 'deals', 'senderContractor', 'receiverContractor']);
+        if (class_exists(PaymentAllocator::class)) {
+            $result['allocation'] = $this->allocationData($m);
+        }
+        return $result;
+    }
+
+    /**
+     * Разноска платежа по счетам (П4б). Без confirm — предпросмотр (изменения
+     * откатываются), с confirm=true и idempotency_key — запись; повтор с тем же
+     * ключом возвращает прежний итог.
+     */
+    public function paymentAllocate(array $a): array
+    {
+        if (!class_exists(PaymentAllocator::class)) {
+            throw new Exception('Разноска платежей недоступна: обновите skeeks/cms-shop.');
+        }
+        /** @var ShopPayment $m */
+        $m = $this->findAllowed(ShopPayment::class, $a);
+        $confirm = !empty($a['confirm']);
+        $key = trim((string)($a['idempotency_key'] ?? ''));
+        if ($confirm && ($key === '' || mb_strlen($key) > 120)) {
+            throw new Exception('Для записи нужен idempotency_key (до 120 символов): повтор с тем же ключом ничего не меняет.');
+        }
+        $mode = (string)($a['mode'] ?? (isset($a['amounts']) ? 'manual' : 'auto'));
+        if (!in_array($mode, ['auto', 'manual'], true)) {
+            throw new Exception('mode: auto или manual.');
+        }
+        $eventKey = 'api:'.$m->id.':'.($confirm ? $key : \Yii::$app->security->generateRandomString(16));
+
+        $allocator = new PaymentAllocator();
+        $db = ShopPayment::getDb();
+        $tx = $db->beginTransaction();
+        try {
+            $result = $mode === 'auto'
+                ? $allocator->auto($m, $eventKey, null, PaymentAllocator::SOURCE_API)
+                : $allocator->manual($m, (array)($a['amounts'] ?? []), $eventKey, PaymentAllocator::SOURCE_API);
+            $m->refresh();
+            $data = $this->allocationData($m);
+            if ($confirm) {
+                $tx->commit();
+            } else {
+                $tx->rollBack();
+            }
+        } catch (\Throwable $e) {
+            if ($tx->getIsActive()) {
+                $tx->rollBack();
+            }
+            throw $e;
+        }
+
+        return [
+            'saved'      => $confirm,
+            'repeated'   => !empty($result['repeated']),
+            'allocation' => $data,
+            'note'       => $confirm ? 'Разноска сохранена.' : 'Предпросмотр: ничего не сохранено. Повторите с confirm=true и idempotency_key, чтобы сохранить.',
+        ];
+    }
+
+    protected function allocationData(ShopPayment $m): array
+    {
+        $bills = [];
+        foreach (ShopBill2payment::find()->andWhere(['shop_payment_id' => $m->id])->with('bill')->all() as $link) {
+            $bill = $link->bill;
+            $bills[] = [
+                'shop_bill_id' => (int)$link->shop_bill_id,
+                'amount'       => $link->amount === null ? null : round((float)$link->amount, 2),
+                'source'       => $link->source,
+                'bill_amount'  => $bill ? round((float)$bill->amount, 2) : null,
+                'bill_paid'    => $bill ? (bool)$bill->paid_at : null,
+                'bill_paid_amount' => $bill ? $bill->paidTotal : null,
+            ];
+        }
+
+        return [
+            'mode'             => $m->allocated_amount === null ? (PaymentAllocator::isLegacyPayment($m) ? 'legacy' : 'not_allocated') : 'amounts',
+            'allocated_amount' => $m->allocated_amount === null ? null : round((float)$m->allocated_amount, 2),
+            'free_amount'      => PaymentAllocator::freeAmount($m),
+            'bills'            => $bills,
+            'about'            => 'amount=null у связи — старая запись: весь платёж засчитан в счёт, как раньше. free_amount входящего платежа — аванс клиента.',
+        ];
+    }
     public function paymentCreate(array $a): array { $m = new ShopPayment(); $m->loadDefaultValues(); return $this->mutate($m, $a); }
     public function paymentUpdate(array $a): array { return $this->mutate($this->findAllowed(ShopPayment::class, $a), $a); }
     public function paymentStats(array $a): array
