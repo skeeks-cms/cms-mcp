@@ -91,6 +91,10 @@ class ShopPaymentService extends AbstractCmsService
                 'bill_amount'  => $bill ? round((float)$bill->amount, 2) : null,
                 'bill_paid'    => $bill ? (bool)$bill->paid_at : null,
                 'bill_paid_amount' => $bill ? $bill->paidTotal : null,
+                // Плательщик счёта ≠ плательщику платежа: исправить можно, пока нет документов.
+                'payer_mismatch' => ($bill && class_exists('skeeks\\cms\\shop\\payment\\PayerCheck') && ($pm = \skeeks\cms\shop\payment\PayerCheck::mismatch($bill, $m)))
+                    ? ['bill_payer_id' => $bill->sender_contractor_id ? (int)$bill->sender_contractor_id : null, 'payment_payer_id' => (int)$pm['payer']->id, 'has_documents' => $pm['hasDocuments']]
+                    : null,
             ];
         }
 
