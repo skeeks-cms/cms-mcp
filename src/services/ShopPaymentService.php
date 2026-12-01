@@ -81,9 +81,21 @@ class ShopPaymentService extends AbstractCmsService
 
     protected function allocationData(ShopPayment $m): array
     {
+        if (!PaymentAllocator::isReady()) {
+            return ['mode' => 'legacy', 'bills' => [], 'about' => 'Суммы разноски недоступны: миграция cms-shop не применена.'];
+        }
         $bills = [];
-        foreach (ShopBill2payment::find()->andWhere(['shop_payment_id' => $m->id])->with('bill')->all() as $link) {
+        $links = ShopBill2payment::find()->andWhere(['shop_payment_id' => $m->id])->with('bill')->all();
+        $billTable = \skeeks\cms\shop\models\ShopBill::tableName();
+        $visible = array_map('intval', \skeeks\cms\shop\models\ShopBill::find()->forManager(\Yii::$app->user->identity)
+            ->select($billTable.'.id')->andWhere([$billTable.'.id' => array_map(function ($l) { return (int)$l->shop_bill_id; }, $links) ?: [0]])->column());
+        foreach ($links as $link) {
             $bill = $link->bill;
+            // Счёт, недоступный сотруднику: только факт связи, без сумм.
+            if (!in_array((int)$link->shop_bill_id, $visible, true)) {
+                $bills[] = ['shop_bill_id' => (int)$link->shop_bill_id, 'hidden' => true];
+                continue;
+            }
             $bills[] = [
                 'shop_bill_id' => (int)$link->shop_bill_id,
                 'amount'       => $link->amount === null ? null : round((float)$link->amount, 2),
