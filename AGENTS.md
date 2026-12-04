@@ -308,7 +308,12 @@ Content property mutations follow `/cms/admin-cms-content-property`:
   and `is_multiple` come from the handler on save. `component_settings` are
   loaded into a cloned handler without its service keys (`id`, `code`, `name`,
   `property`, `activeForm`, `model`), validated and stored as `toArray()`.
-  Update merges settings; a component change starts from the new defaults;
+  Update merges settings; a component change starts from the new defaults.
+  Before every save the service resets the model's cached handler and builds
+  it from the final array settings (`primePropertyHandler`): the `Serialize`
+  behavior runs before `_processBeforeSave`, so a handler first built during
+  save sees a string and falls back to defaults (a `selectMulti` list would
+  get `is_multiple=0`, and any update would reset it);
 - `content_ids` is required on create (`cmsContents` rule) and, like
   `tree_ids`, replaces the junction rows through `RelationalBehavior` when
   present. Trees must belong to the property's site;

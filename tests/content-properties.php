@@ -107,6 +107,20 @@ try {
     check($enumList['total'] === 3 && $enumList['items'][0]['value'] === 'Голубой', 'Enum list ordered by priority');
     check($api->contentPropertyGet(['id' => $list['id']])['enums_total'] === 3, 'enums_total');
 
+    // Множественный выбор: is_multiple берётся из fieldElement обработчика, как в администрировании.
+    $multi = $api->contentPropertyCreate(['name' => 'MCP test multi', 'code' => $code.'Multi', 'component' => PropertyTypeList::class, 'component_settings' => ['fieldElement' => PropertyTypeList::FIELD_ELEMENT_SELECT_MULTI], 'content_ids' => [$contents[0]->id]]);
+    check((int)$multi['is_multiple'] === 1 && $multi['component_settings']['fieldElement'] === 'selectMulti', 'Create with selectMulti stores is_multiple=1');
+    check((int)CmsContentProperty::find()->select('is_multiple')->andWhere(['id' => $multi['id']])->scalar() === 1, 'is_multiple=1 in the database');
+    check((int)$list['is_multiple'] === 0, 'Create with default select stores is_multiple=0');
+    $toSingle = $api->contentPropertyUpdate(['id' => $multi['id'], 'component_settings' => ['fieldElement' => PropertyTypeList::FIELD_ELEMENT_SELECT]]);
+    check((int)$toSingle['is_multiple'] === 0 && (int)CmsContentProperty::find()->select('is_multiple')->andWhere(['id' => $multi['id']])->scalar() === 0, 'Update to select stores is_multiple=0');
+    $toMulti = $api->contentPropertyUpdate(['id' => $multi['id'], 'component_settings' => ['fieldElement' => PropertyTypeList::FIELD_ELEMENT_SELECT_MULTI]]);
+    check((int)$toMulti['is_multiple'] === 1 && (int)CmsContentProperty::find()->select('is_multiple')->andWhere(['id' => $multi['id']])->scalar() === 1, 'Update to selectMulti stores is_multiple=1');
+    $renamed = $api->contentPropertyUpdate(['id' => $multi['id'], 'name' => 'MCP test multi 2']);
+    check((int)$renamed['is_multiple'] === 1, 'Update without settings keeps is_multiple=1');
+    $ignored = $api->contentPropertyUpdate(['id' => $list['id'], 'is_multiple' => 1]);
+    check((int)$ignored['is_multiple'] === 0, 'is_multiple is derived from the handler, not written directly');
+
     // Тип списка с вариантами не меняется на не-списочный (как в администрировании).
     rejects(function () use ($api, $list) { $api->contentPropertyUpdate(['id' => $list['id'], 'component' => PropertyTypeText::class]); }, 'List with enums keeps list component');
     $text = $api->contentPropertyUpdate(['id' => $bool['id'], 'component' => PropertyTypeText::class]);

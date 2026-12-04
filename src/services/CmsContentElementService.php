@@ -562,6 +562,8 @@ class CmsContentElementService extends AbstractCmsService
             }
         }
 
+        $this->primePropertyHandler($model);
+
         $transaction = CmsContentProperty::getDb()->beginTransaction();
         try {
             $this->save($model, 'cms_content_property validation failed');
@@ -589,6 +591,21 @@ class CmsContentElementService extends AbstractCmsService
             throw new Exception('Property component settings validation failed: '.$this->modelErrors($handler));
         }
         return $handler->toArray();
+    }
+
+    /**
+     * RelatedPropertyModel::_processBeforeSave() берёт property_type и is_multiple из $model->handler,
+     * но к этому моменту поведение Serialize уже превратило component_settings в строку, и обработчик,
+     * собранный впервые при сохранении, получает настройки по умолчанию (список — select, is_multiple=0).
+     * Администрирование обходит это тем, что читает handler до save. Здесь так же: сбросить кеш
+     * обработчика и собрать его заново из актуальных (ещё не сериализованных) настроек до записи.
+     */
+    protected function primePropertyHandler(CmsContentProperty $model): void
+    {
+        \Closure::bind(function () {
+            $this->_handler = null;
+        }, $model, get_class($model))();
+        $model->getHandler();
     }
 
     protected function propertyContentIds($value): array
