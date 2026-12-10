@@ -110,10 +110,20 @@ class CmsContractService extends AbstractCmsService
             $query = $this->query();
         }
 
-        foreach (['cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'worker_id', 'our_contractor_id', 'contractor_id', 'child_kind', 'replaces_contract_id'] as $attribute) {
+        foreach (['cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'worker_id', 'our_contractor_id', 'contractor_id', 'child_kind'] as $attribute) {
             if ($given($attribute)) {
                 $query->andWhere([$t.'.'.$attribute => $f[$attribute]]);
             }
+        }
+        // A related contract is a filter only when the employee sees it: otherwise the answer would tell
+        // which of his documents belong to a hidden contract.
+        foreach (['parent_id', 'replaces_contract_id'] as $attribute) {
+            if ($given($attribute) && !$this->query()->andWhere([$t.'.id' => (int)$f[$attribute]])->exists()) {
+                throw new Exception($attribute.': договор #'.(int)$f[$attribute].' не найден или недоступен.');
+            }
+        }
+        if ($given('replaces_contract_id')) {
+            $query->andWhere([$t.'.replaces_contract_id' => (int)$f['replaces_contract_id']]);
         }
         if ($given('send_method')) {
             $query->andWhere([$t.'.send_method' => $this->oneOf('send_method', $f['send_method'], array_keys(CmsContractSend::methods()))]);
@@ -393,22 +403,27 @@ class CmsContractService extends AbstractCmsService
         return (string)$value;
     }
 
-    /** «2026-12-10» or a unix time → the midnight of that day in the zone of the date fields; empty → null. */
+    /**
+     * «2026-12-10» or a unix time (an integer of at least 9 digits) → the midnight of that day in the
+     * zone of the date fields; empty → null. Nothing else is a date: no relative words, no other formats.
+     */
     protected function day($value, string $field): ?int
     {
         if ($value === null || $value === '' || $value === 0 || $value === '0') {
             return null;
         }
         $zone = CmsContract::dayTimeZone();
-        try {
-            $date = is_numeric($value)
-                ? (new \DateTimeImmutable('@'.(int)$value))->setTimezone($zone)
-                : new \DateTimeImmutable(trim((string)$value), $zone);
-        } catch (\Throwable $e) {
+        if (is_int($value) || (is_string($value) && ctype_digit($value) && strlen($value) >= 9)) {
+            return (new \DateTimeImmutable('@'.(int)$value))->setTimezone($zone)->setTime(0, 0)->getTimestamp();
+        }
+        // Only a real calendar day: «2026-02-30» and «tomorrow» are refused, not turned into some day.
+        $text = is_string($value) ? trim($value) : '';
+        $date = preg_match('~^\d{4}-\d{2}-\d{2}$~', $text) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $text, $zone) : false;
+        if (!$date || $date->format('Y-m-d') !== $text) {
             throw new Exception($field.': дата указана неверно, нужен вид 2026-12-10.');
         }
 
-        return $date->setTime(0, 0)->getTimestamp();
+        return $date->getTimestamp();
     }
 
     protected function dayText($day): ?string
@@ -421,6 +436,19 @@ class CmsContractService extends AbstractCmsService
     protected function contractData(CmsContract $m, bool $full): array
     {
         $data = $this->recordData($m) + $this->contractBrief($m);
+        // A related contract the employee does not see: only that it exists — no id, no number.
+        $data['is_child'] = (bool)$m->parent_id;
+        $viewer = \Yii::$app->user->identity;
+        $parent = $m->parent_id ? $m->visibleParent($viewer) : null;
+        $replaces = $m->replaces_contract_id ? $m->visibleReplaces($viewer) : null;
+        $data['parent_hidden'] = $m->parent_id && !$parent;
+        $data['replaces_hidden'] = $m->replaces_contract_id && !$replaces;
+        if ($data['parent_hidden']) {
+            unset($data['parent_id']);
+        }
+        if ($data['replaces_hidden']) {
+            unset($data['replaces_contract_id']);
+        }
         $data['sign_state_name'] = (string)(CmsContract::signStates()[$m->signState] ?? $m->signState);
         $data['last_day'] = $this->dayText($m->getLastDay());
         // The day fields once more as «2026-12-10» in the zone of the date fields.
@@ -453,7 +481,9 @@ class CmsContractService extends AbstractCmsService
                 'name' => (string)($stored->original_name ?: $stored->fileName),
                 'size' => (int)$stored->size,
                 'mime_type' => (string)$stored->mime_type,
-                'url' => $stored->absoluteSrc,
+                // The download of the contract card: it checks the access to the contract and needs the
+                // session of the employee in the CRM. The permanent public address of the storage is not given.
+                'download_url' => \skeeks\cms\controllers\AdminCmsContractController::fileUrl($m, (int)$stored->id, true),
             ];
         }
 
@@ -461,13 +491,15 @@ class CmsContractService extends AbstractCmsService
             return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at)];
         }, $m->sends);
 
-        $data['parent'] = $m->parent_id ? $this->linkedContract((int)$m->parent_id) : null;
-        // As the card: the appendices and agreements of a contract the employee sees.
-        $data['children'] = array_map([$this, 'contractBrief'], $m->children);
-        $data['replaces'] = $m->replaces_contract_id ? $this->linkedContract((int)$m->replaces_contract_id) : null;
-        $data['replaced_by'] = array_map(function (CmsContract $newer) {
-            return $this->linkedContract((int)$newer->id);
-        }, $m->replacedBy);
+        $data['parent'] = $m->parent_id ? ($parent ? $this->contractBrief($parent) : ['hidden' => true]) : null;
+        // As the card: the appendices and agreements the employee sees, and how many he does not.
+        $children = $m->visibleChildren($viewer)->all();
+        $data['children'] = array_map([$this, 'contractBrief'], $children);
+        $data['children_hidden'] = max(0, (int)$m->getChildren()->count() - count($children));
+        $data['replaces'] = $m->replaces_contract_id ? ($replaces ? $this->contractBrief($replaces) : ['hidden' => true]) : null;
+        $replacedBy = $m->visibleReplacedBy($viewer)->all();
+        $data['replaced_by'] = array_map([$this, 'contractBrief'], $replacedBy);
+        $data['replaced_by_hidden'] = max(0, (int)$m->getReplacedBy()->count() - count($replacedBy));
 
         // The services under the contract: only those the employee sees, and how many he does not.
         if (CmsDeal::hasContractColumn()) {
@@ -492,14 +524,6 @@ class CmsContractService extends AbstractCmsService
         }));
 
         return $data;
-    }
-
-    /** A related main contract: named only when the employee sees it. */
-    protected function linkedContract(int $id): array
-    {
-        $contract = $this->query()->andWhere([CmsContract::tableName().'.id' => $id])->one();
-
-        return $contract ? $this->contractBrief($contract) : ['hidden' => true];
     }
 
     protected function userReference($user): ?array

@@ -91,12 +91,46 @@ class CmsStorageFileService extends AbstractCmsService
                 $query->andWhere([$key => $arguments[$key]]);
             }
         }
+        // Files of CRM contracts follow the access to their contract (cms_contract_get.files): they are
+        // not in the general list of the storage.
+        if ($this->contractFilesReady()) {
+            $query->andWhere(['not in', StorageFile::tableName().'.id', \skeeks\cms\models\CmsContractFile::find()->select('storage_file_id')]);
+        }
+
         return $this->page($query->orderBy(['id' => SORT_DESC]), $arguments, [$this, 'fileData']);
     }
 
     public function fileGet(array $arguments): array
     {
-        return $this->fileData($this->find(StorageFile::class, $arguments));
+        $file = $this->find(StorageFile::class, $arguments);
+        if ($this->contractFilesReady() && \skeeks\cms\models\CmsContractFile::find()->andWhere(['storage_file_id' => (int)$file->id])->exists()) {
+            // The same answer as for a missing file when the employee sees none of its contracts.
+            if (\skeeks\cms\models\CmsContractFile::storageFileDenied((int)$file->id, \Yii::$app->user->identity)) {
+                throw new Exception(StorageFile::class.' #'.(int)$file->id.' not found.');
+            }
+
+            // No public address and no path of the storage: the file is downloaded through its contract.
+            return [
+                'id' => (int)$file->id,
+                'original_name' => $file->original_name,
+                'size' => (int)$file->size,
+                'mime_type' => (string)$file->mime_type,
+                'url' => null,
+                'is_image' => $file->isImage(),
+                'contract_file' => true,
+                'note' => 'Файл договора: адрес скачивания — в cms_contract_get.files (download_url).',
+            ];
+        }
+
+        return $this->fileData($file);
+    }
+
+    /** The core has contracts with the rule of their files (skeeks/cms Д1-5). */
+    protected function contractFilesReady(): bool
+    {
+        return class_exists(\skeeks\cms\models\CmsContractFile::class)
+            && method_exists(\skeeks\cms\models\CmsContractFile::class, 'storageFileDenied')
+            && \skeeks\cms\models\CmsContract::ready();
     }
 
     public function fileUpload(array $arguments): array
