@@ -233,12 +233,27 @@ try {
         // Actions: a dry run first.
         refused('cms_contract_action', ['id' => $id, 'action' => 'prolong', 'confirm' => true], 'The dated system actions are not exposed');
         refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'confirm' => true], 'A token without the write scope marks nothing', true);
+        // A sending is marked only with a file of the contract (step Д1-6); the API attaches none, a person does.
+        foreach ([false, true] as $confirm) {
+            foreach (['email', 'edo', 'paper'] as $method) {
+                $message = refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => $method, 'edo_external_id' => 'DOC-0', 'confirm' => $confirm],
+                    'sent without a file of the contract: '.$method.($confirm ? '' : ' (dry run)'));
+                check(mb_strpos($message, CmsContract::SENT_FILE_ERROR) !== false, 'with the text of the interface');
+            }
+        }
+        check(row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
+        $session = Yii::$app->session;
+        ini_set('session.use_cookies', '0');
+        if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }
+        $project = static fn(string $name) => \skeeks\cms\services\TemporaryUploads::putBytes('%PDF-1.4 contract api test', $name)['token'];
+        $projectFile = (int)CmsContract::findOne($id)->attachFiles([$project('project.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
         $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'email', 'recipient' => 'client@example.test']);
-        check(!empty($preview['requires_confirmation']) && $preview['message'] !== '' && row($id)['sent_at'] === null
-            && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'Without confirm nothing is saved');
+        check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'письмо не отправляет') !== false && row($id)['sent_at'] === null
+            && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'Without confirm nothing is saved; the preview says that no letter is sent');
         $sent = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'email', 'recipient' => 'client@example.test', 'confirm' => true]);
         check($sent['applied'] === 'sent' && (int)row($id)['sent_at'] === $today && count($sent['sends']) === 1 && $sent['sends'][0]['method'] === 'email'
             && row($id)['snapshot_at'] !== null, 'sent: a row of the history, the summary and the snapshot of the requisites');
+        check((int)CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->one()->storage_file_id === $projectFile, 'the only file of the contract is the sent one');
         check(!empty($sent['party_requisites']['is_snapshot']) || $sent['party_requisites'] !== [], 'The requisites of the side are returned');
         refused('cms_contract_update', ['id' => $id, 'contractor_id' => null, 'cms_company_id' => (int)$A->id + 0, 'our_contractor_id' => 0], 'After the first sending the contractors are fixed');
 

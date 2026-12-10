@@ -426,6 +426,11 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   with what will happen; with `confirm=true` it applies. A refusal has the text of the interface
   in both cases — «подпись обеих сторон только с подтверждением» is
   `CmsContract::SIGN_PROOF_ERROR`.
+- `sent` only records that a person has sent the contract; the CRM sends nothing (the preview
+  says so). It needs a file of the contract (`CmsContract::sentFileError()`, a rule of the
+  service): without files the answer is `CmsContract::SENT_FILE_ERROR`, the only file is taken by
+  default, of several `cms_storage_file_id` must name one (`SENT_FILE_CHOOSE_ERROR`). The API
+  attaches no files, so a person attaches the file in the card first.
 - Not exposed on purpose: `prolong` and `endRefusal` (the daily job), deleting, and file upload.
   Files are read only (`files` of `cms_contract_get`: role, name, `download_url` — the protected
   download of the contract card, which needs the employee's CRM session; the public address of

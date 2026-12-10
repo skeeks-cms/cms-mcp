@@ -291,7 +291,8 @@ class CmsContractService extends AbstractCmsService
         switch ($name) {
             case 'sent':
                 return $what.': будет отмечена отправка '.$date.' ('.mb_strtolower((string)(CmsContractSend::methods()[$form->method] ?? $form->method)).')'
-                    .($model->snapshot_at ? '.' : '; реквизиты сторон будут зафиксированы.');
+                    .($model->snapshot_at ? '.' : '; реквизиты сторон будут зафиксированы.')
+                    .' CRM письмо не отправляет: это запись о том, что договор уже отправлен человеком.';
             case 'signed_our':
             case 'signed_party':
                 $text = $what.': будет отмечена подпись '.($name === 'signed_our' ? 'нашей стороны' : 'контрагента').' '.$date.'.';
