@@ -124,7 +124,7 @@ companies and client persons, through the employee's `forManager()` scope:
 
 - `cms_contract_type_list` (`cms.deal_reference.read`) — the kinds and their defaults;
 - `cms_contract_list`, `cms_contract_get` (`cms.deal.read`) — filters by client, kind, shown
-  state, signatures, control lists and term; the card with files (links), sendings, appendices
+  state, signatures, control lists and term; the card with files (a protected download link), sendings, appendices
   and agreements, services and the actions allowed now;
 - `cms_contract_create`, `cms_contract_update` (`cms.deal.write`) — the fields of the form;
 - `cms_contract_action` (`cms.deal.write`) — `sent`, `signed_our`, `signed_party`, `refusal`,

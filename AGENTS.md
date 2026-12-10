@@ -427,18 +427,31 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   in both cases — «подпись обеих сторон только с подтверждением» is
   `CmsContract::SIGN_PROOF_ERROR`.
 - Not exposed on purpose: `prolong` and `endRefusal` (the daily job), deleting, and file upload.
-  Files are read only (`files` of `cms_contract_get`: role, name, URL). A form attaches a file by
+  Files are read only (`files` of `cms_contract_get`: role, name, `download_url` — the protected
+  download of the contract card, which needs the employee's CRM session; the public address of
+  the storage is never given, and `cms_storage_file_list` / `cms_storage_file_get` do not give
+  contract files either: no list row, «not found» for a hidden contract, no address or storage
+  path for a visible one). A form attaches a file by
   a token of `TemporaryUploads`, which belongs to a web session; a bearer request has none, so
   there is no ready way to attach. Until one exists the second signature passes through the API
   only when the contract already has a confirmation: a file attached by a person, or a sending
   through ЭДО with the document number (which `sent` can mark).
 - Days (`start_at`, `end_at`, `date`, `ends_at`, the list borders) take «2026-12-10» or a unix
-  time and are stored as the midnight of `CmsContract::dayTimeZone()`; answers repeat them as
+  time (an integer of at least 9 digits) and are stored as the midnight of
+  `CmsContract::dayTimeZone()`; anything else — «2026-02-30», «tomorrow», another format — is
+  refused; answers repeat them as
   `start_date`, `end_date`, `sent_date`… The shown state is `state` (`CmsContract::getState()`),
   the stored one is `status`.
-- A related contract (`parent`, `replaces`, `replaced_by`) is named only when the employee sees
-  it, otherwise `{hidden: true}`; `deals` are `getDeals()->forManager()` with `deals_total` and
-  `deals_hidden`.
+- A related contract is named only when the employee sees it (`CmsContract::visibleParent()`,
+  `visibleChildren()`, `visibleReplaces()`, `visibleReplacedBy()`). A hidden one leaves no id and
+  no number in a card or a list row: `parent` / `replaces` are `{hidden: true}`, the keys
+  `parent_id` / `replaces_contract_id` are removed (`is_child`, `parent_hidden`,
+  `replaces_hidden` tell what is there), `children_hidden` and `replaced_by_hidden` are numbers,
+  and a hidden contract is refused as a `parent_id` / `replaces_contract_id` filter. `deals` are
+  `getDeals()->forManager()` with `deals_total` and `deals_hidden`. `parent_end_at` of an
+  additional agreement is refused when the employee does not see the parent (the model rule).
+- Tests tell a refusal from a breakage: `refused()` of `tests/contract-tools.php` accepts only
+  exactly `yii\base\Exception` or a `UserException`; a PHP or database error fails the test.
 - The contract of a service: `AbstractCmsService::recordData()` adds `contract_set` to every
   serialized `CmsDeal` and, when the contract is outside `forManager()`, removes `cms_contract_id`
   and sets `contract_hidden` — the key is removed, not nulled, so a client that sends a record

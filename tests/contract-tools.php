@@ -49,9 +49,23 @@ function run(string $tool, array $arguments = [], bool $readOnly = false) {
     }
     return Yii::$app->cmsMcp->executeTool($tool, $arguments, new CmsOauthAccessToken(['scopes' => json_encode($scopes)]), ['transport' => 'test']);
 }
-/** The message of a refusal; fails when the call went through. */
+/**
+ * The message of a refusal; fails when the call went through — and when it broke instead of
+ * refusing. A refusal is what the services and the access layer throw for the caller: exactly
+ * yii\base\Exception or a UserException (ContractException, an HTTP 403). An error of PHP or of
+ * the database (a TypeError, yii\db\Exception — a subclass of yii\base\Exception) is a failure.
+ */
 function refused(string $tool, array $arguments, string $what, bool $readOnly = false): string {
-    try { run($tool, $arguments, $readOnly); } catch (Throwable $e) { ++$GLOBALS['checks']; if ($GLOBALS['verbose']) { echo "  ok  $what — ".$e->getMessage()."\n"; } return $e->getMessage(); }
+    try {
+        run($tool, $arguments, $readOnly);
+    } catch (Throwable $e) {
+        if (get_class($e) !== \yii\base\Exception::class && !$e instanceof \yii\base\UserException) {
+            throw new RuntimeException('Not a refusal but '.get_class($e).': '.$what.' — '.$e->getMessage(), 0, $e);
+        }
+        ++$GLOBALS['checks'];
+        if ($GLOBALS['verbose']) { echo "  ok  $what — ".$e->getMessage()."\n"; }
+        return $e->getMessage();
+    }
     throw new RuntimeException('Must be refused: '.$what);
 }
 function actAs($user) { Yii::$app->user->setIdentity($user); CrmAccess::instance()->resetMemo(); }
@@ -207,6 +221,13 @@ try {
         refused('cms_contract_update', ['id' => $id, 'attributes' => ['signed_party_at' => $today]], 'A mark is not changed by update, in attributes too');
         refused('cms_contract_update', ['id' => $id, 'subject' => 'x'], 'A token without the write scope changes nothing', true);
         refused('cms_contract_update', ['id' => $id, 'end_at' => $dayText($today - 10 * CmsContract::DAY)], 'The end before the start is refused by the model');
+        // Д1-5 (review 28): only a real calendar day or a unix time is a date.
+        foreach (['2027-02-30' => 'the 30th of February', 'tomorrow' => 'a relative word', '+1 year' => 'a relative expression', '10.12.2027' => 'another format', '2027-13-01' => 'the 13th month'] as $bad => $what) {
+            refused('cms_contract_update', ['id' => $id, 'end_at' => $bad], 'A date: '.$what);
+        }
+        check($dayText((int)row($id)['end_at']) === $dayText($today + 400 * CmsContract::DAY), 'and the term is not changed by them');
+        $byUnix = run('cms_contract_update', ['id' => $id, 'end_at' => $today + 400 * CmsContract::DAY + 3600]);
+        check($byUnix['end_date'] === $dayText($today + 400 * CmsContract::DAY), 'A unix time is the midnight of its day');
         check(row($id)['status'] === CmsContract::STATUS_DRAFT && row($id)['signed_party_at'] === null && row($id)['subject'] === 'Изменённый предмет', 'Refused updates changed nothing');
 
         // Actions: a dry run first.
@@ -315,8 +336,70 @@ try {
                 refused('cms_contract_list', ['available_for_deal_id' => 2147483647], "[$level] contracts for a service he does not see");
             }
             // A contract replaced by his own one: named only when he sees it.
-            $replaces = run('cms_contract_get', ['id' => (int)$replacing->id])['replaces'];
+            $got = run('cms_contract_get', ['id' => (int)$replacing->id]);
+            $replaces = $got['replaces'];
             check($seesAll ? ($replaces['id'] ?? null) === (int)$foreign->id : $replaces === ['hidden' => true], "[$level] the replaced contract is ".($seesAll ? 'named' : 'only marked hidden'));
+            // Д1-5 (review 2, 22): a hidden related contract leaves no id and no number anywhere in the answer.
+            check($got['replaces_hidden'] === !$seesAll && array_key_exists('replaces_contract_id', $got) === $seesAll
+                && (mb_strpos(text($got), (string)$foreign->number) !== false) === $seesAll,
+                "[$level] replaces_contract_id and the number of the replaced contract are ".($seesAll ? 'given' : 'not given'));
+            $listed = array_values(array_filter(run('cms_contract_list', ['cms_company_id' => (int)$A->id])['items'], static fn($item) => (int)$item['id'] === (int)$replacing->id))[0];
+            check(array_key_exists('replaces_contract_id', $listed) === $seesAll && $listed['replaces_hidden'] === !$seesAll, "[$level] the same in cms_contract_list");
+
+            // His own additional agreement to the foreign contract, and a foreign appendix to his own contract.
+            actAs($admin);
+            $ownAddendum = $contract(['parent_id' => (int)$foreign->id, 'child_kind' => CmsContract::CHILD_ADDENDUM, 'number' => 'ДС-'.mt_rand(100000, 999999), 'worker_id' => (int)$worker->id]);
+            $foreignAppendix = $contract(['parent_id' => (int)$own->id, 'child_kind' => CmsContract::CHILD_APPENDIX, 'number' => 'ЧУЖОЕ-ПРИЛ-'.mt_rand(100000, 999999), 'worker_id' => (int)$admin->id]);
+            CmsContract::updateAll(['created_by' => (int)$admin->id], ['id' => [(int)$foreignAppendix->id, (int)$ownAddendum->id]]);
+            actAs($worker);
+            $got = run('cms_contract_get', ['id' => (int)$ownAddendum->id]);
+            check($got['is_child'] === true && $got['parent_hidden'] === !$seesAll && array_key_exists('parent_id', $got) === $seesAll
+                && ($seesAll ? ($got['parent']['id'] ?? null) === (int)$foreign->id : $got['parent'] === ['hidden' => true])
+                && (mb_strpos(text($got), (string)$foreign->number) !== false) === $seesAll,
+                "[$level] the parent of his agreement is ".($seesAll ? 'named' : 'only marked hidden: no parent_id, no number'));
+            $got = run('cms_contract_get', ['id' => (int)$own->id]);
+            check((in_array((int)$foreignAppendix->id, array_column($got['children'], 'id'), true)) === $seesAll && $got['children_hidden'] === ($seesAll ? 0 : 1)
+                && (mb_strpos(text($got), (string)$foreignAppendix->number) !== false) === $seesAll,
+                "[$level] a foreign appendix of his contract is ".($seesAll ? 'listed' : 'only counted in children_hidden'));
+            // Review 1: the term of the parent is changed only by who sees the parent.
+            $endBefore = row((int)$foreign->id)['end_at'];
+            $newEnd = date('Y-m-d', time() + 86400 * 700);
+            if ($seesAll) {
+                run('cms_contract_update', ['id' => (int)$ownAddendum->id, 'parent_end_at' => $newEnd]);
+                check((string)row((int)$foreign->id)['end_at'] !== (string)$endBefore, "[$level] his agreement changes the term of the contract he sees");
+            } else {
+                $message = refused('cms_contract_update', ['id' => (int)$ownAddendum->id, 'parent_end_at' => $newEnd], "[$level] parent_end_at of a hidden contract");
+                check((string)row((int)$foreign->id)['end_at'] === (string)$endBefore && mb_strpos($message, (string)$foreign->number) === false,
+                    "[$level] the term of the hidden contract is not changed and it is not named");
+                refused('cms_contract_list', ['parent_id' => (int)$foreign->id], "[$level] a hidden contract is not a parent_id filter");
+                refused('cms_contract_list', ['replaces_contract_id' => (int)$foreign->id], "[$level] nor a replaces_contract_id filter");
+            }
+
+            // Review 5: files — the protected download of the contract, never the public address of the storage.
+            actAs($admin);
+            $session = Yii::$app->session;
+            ini_set('session.use_cookies', '0');
+            if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }
+            $token = static fn(string $name) => \skeeks\cms\services\TemporaryUploads::putBytes('%PDF-1.4 contract api test', $name)['token'];
+            $ownFile = (int)$own->attachFiles([$token('own.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
+            $foreignFile = (int)$foreign->attachFiles([$token('foreign.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
+            $publicSrc = (string)\skeeks\cms\models\CmsStorageFile::findOne($ownFile)->src;
+            actAs($worker);
+            $files = run('cms_contract_get', ['id' => (int)$own->id])['files'];
+            check(count($files) === 1 && !array_key_exists('url', $files[0]) && mb_strpos((string)$files[0]['download_url'], 'admin-cms-contract/file') !== false
+                && mb_strpos((string)$files[0]['download_url'], 'pk='.(int)$own->id) !== false && mb_strpos(text($files), $publicSrc) === false,
+                "[$level] a file of the contract has the protected download_url, not the storage address");
+            $viaStorage = run('cms_storage_file_get', ['id' => $ownFile]);
+            check($viaStorage['url'] === null && !empty($viaStorage['contract_file']) && mb_strpos(text($viaStorage), $publicSrc) === false && !isset($viaStorage['cluster_file']),
+                "[$level] cms_storage_file_get of his contract file gives no public address or storage path");
+            if (!$seesAll) {
+                $message = refused('cms_storage_file_get', ['id' => $foreignFile], "[$level] cms_storage_file_get of a file of a hidden contract");
+                check($message === refused('cms_storage_file_get', ['id' => 2147483647], 'a missing file') || mb_strpos($message, 'not found') !== false,
+                    "[$level] with the answer of a missing file");
+            }
+            $inStorageList = array_column(run('cms_storage_file_list', ['limit' => 100])['items'], 'id');
+            check(!in_array($ownFile, array_map('intval', $inStorageList), true) && !in_array($foreignFile, array_map('intval', $inStorageList), true),
+                "[$level] files of contracts are not in cms_storage_file_list");
 
             // Creating for the client: the rule of the model under the same employee, nothing of its own in the API.
             $probe = new CmsContract(['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id]);
@@ -394,7 +477,8 @@ try {
         check($message === refused('cms_deal_update', ['id' => (int)$free->id, 'cms_contract_id' => 2147483647], 'A missing contract') && mb_strpos($message, (string)$hidden2->number) === false,
             'with the same answer as a missing one, unnamed');
         $message = refused('cms_deal_update', ['id' => (int)$free->id, 'attributes' => ['cms_contract_id' => (int)$ownB->id]], 'A contract of another client');
-        check(mb_strpos($message, 'другим клиентом') !== false, 'with the text of CmsDeal::validateContract()');
+        check($message !== '' && mb_strpos($message, 'другим клиентом') === false && mb_strpos($message, (string)$ownB->number) === false,
+            'an employee gets the one answer of an unavailable contract, not the reason (CmsDeal::validateContract())');
         refused('cms_deal_update', ['id' => (int)$free->id, 'cms_contract_id' => (int)$appendix->id], 'An appendix is not a contract of a service');
         refused('cms_deal_update', ['id' => (int)$free->id, 'cms_contract_id' => (int)$own->id], 'A token without the write scope links nothing', true);
         check($linked((int)$free->id) === 0, 'Refused calls linked nothing');
