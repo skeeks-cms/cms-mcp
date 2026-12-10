@@ -254,6 +254,8 @@ Retry with the returned confirmation flag only after explicit approval.
   `CmsLead::referralReady()` for an older core. Test:
   `CRM_LEAD_REFERRALS_TEST=local php tests/crm-lead-referrals.php`.
 - `CmsContractorService`: contractor details and relations.
+- `CmsContractService`: CRM contracts («Договоры», `CmsContract`), their kinds and marks; the contract of a
+  service lives in `CmsDealService` (see "CRM contracts").
 - `CmsUserService`: users and workers without exposing authentication secrets.
 - `CmsProjectService`: projects and their managers/users.
 - `CmsTaskService`: task lists, day slices, create/update, ordering and statistics.
@@ -370,6 +372,8 @@ the existing record. There is no delete tool.
   `cms_site_social`, its social-type reference and `cms_site_domain`;
 - `cms_company`, its contacts, statuses and categories;
 - `cms_user`, `cms_worker`, `cms_deal`, `cms_deal_type`, `cms_contractor`, `cms_project`;
+- `cms_contract` (list/get/create/update, `cms_contract_action`) and `cms_contract_type_list` — only
+  with a core that has contracts;
 - `cms_task`, `cms_task_schedule`, `cms_user_schedule`;
 - optional `shop_bill`, `shop_payment`, `shop_document`, `shop_check`.
 - optional individual `shop_bill_item` and `shop_document_item` positions.
@@ -404,6 +408,54 @@ creating fields, use enum values only with list components, and send the full
 current ID sequence when reordering. Submission updates can change only status
 and manager comment; processing identity comes from OAuth. Never return the
 stored server, session, cookie or raw request dumps from `form2_form_send`.
+
+## CRM contracts
+
+`CmsContractService` exposes the contracts of `skeeks/cms` (step Д1; the code contract is the CMS
+skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_reference.read`),
+`cms_contract_list`, `cms_contract_get` (`cms.deal.read`), `cms_contract_create`,
+`cms_contract_update`, `cms_contract_action` (`cms.deal.write`). No new scope: existing tokens work.
+
+- The screen's path only. Records come through `CmsContractQuery::forManager()` of the OAuth
+  employee and `cmsSite()`; create and update are a validated `save()` of the model; a mark is
+  `contract\ContractActionForm` → `contract\ContractService`. Never write a status, a mark, the
+  snapshot or a file directly, and never `updateAll`. Mark fields and `files` in create/update
+  arguments are refused by name, not ignored.
+- `cms_contract_action`: `sent`, `signed_our`, `signed_party`, `refusal`, `terminate`, `reopen`
+  (administrator). Without `confirm` it validates the form and returns `requires_confirmation`
+  with what will happen; with `confirm=true` it applies. A refusal has the text of the interface
+  in both cases — «подпись обеих сторон только с подтверждением» is
+  `CmsContract::SIGN_PROOF_ERROR`.
+- Not exposed on purpose: `prolong` and `endRefusal` (the daily job), deleting, and file upload.
+  Files are read only (`files` of `cms_contract_get`: role, name, URL). A form attaches a file by
+  a token of `TemporaryUploads`, which belongs to a web session; a bearer request has none, so
+  there is no ready way to attach. Until one exists the second signature passes through the API
+  only when the contract already has a confirmation: a file attached by a person, or a sending
+  through ЭДО with the document number (which `sent` can mark).
+- Days (`start_at`, `end_at`, `date`, `ends_at`, the list borders) take «2026-12-10» or a unix
+  time and are stored as the midnight of `CmsContract::dayTimeZone()`; answers repeat them as
+  `start_date`, `end_date`, `sent_date`… The shown state is `state` (`CmsContract::getState()`),
+  the stored one is `status`.
+- A related contract (`parent`, `replaces`, `replaced_by`) is named only when the employee sees
+  it, otherwise `{hidden: true}`; `deals` are `getDeals()->forManager()` with `deals_total` and
+  `deals_hidden`.
+- The contract of a service: `AbstractCmsService::recordData()` adds `contract_set` to every
+  serialized `CmsDeal` and, when the contract is outside `forManager()`, removes `cms_contract_id`
+  and sets `contract_hidden` — the key is removed, not nulled, so a client that sends a record
+  back cannot unlink the contract. `cms_deal_create/update` write `cms_contract_id` through
+  `$deal->save()` (`CmsDeal::validateContract()`); an id the employee does not see is refused
+  before the model with one text for a hidden and a missing contract. `cms_deal_list` filters:
+  `contract_control` (`CmsDealQuery::contractControl()`) and `cms_contract_id` (a visible
+  contract only). What may be chosen: `cms_contract_list` with `available_for_deal_id`
+  (`CmsDeal::availableContracts()`).
+- An older core: without the contract classes the tools are not registered; with the classes and
+  without the tables each tool answers that the migrations are not applied; without
+  `cms_deal.cms_contract_id` the deal tools work as before and refuse only the contract arguments.
+
+`CONTRACT_TOOLS_TEST=local php tests/contract-tools.php` covers the catalogue, the actions, the
+access levels and the contract of a service on a local site (rolled back). The MCP part of
+`skeeks/cms` `tests/crm-leak-audit.php` includes `cms_contract_get`, `cms_contract_list` and a
+service under a hidden contract.
 
 ## CRM read model and package extensions
 
@@ -634,7 +686,7 @@ retaining its tool contracts, configure `CoreToolProvider`:
 Core replacement properties: `siteServiceConfig`, `settingsServiceConfig`,
 `treeServiceConfig`, `contentServiceConfig` and `storageServiceConfig`.
 CRM replacement properties live on `CrmToolProvider`, including
-`companyServiceConfig`, `dealServiceConfig`, `contractorServiceConfig`,
+`companyServiceConfig`, `dealServiceConfig`, `contractServiceConfig`, `contractorServiceConfig`,
 `userServiceConfig`, `projectServiceConfig`, `siteContactServiceConfig`,
 `taskServiceConfig`, `workTimeServiceConfig` and the optional shop service
 configs. Map project permissions through `cmsMcp.toolPermissions`.

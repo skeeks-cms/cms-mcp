@@ -117,6 +117,27 @@ form, fields and enum options atomically. Read the result through
 session, cookie and raw request dumps; updates are limited to status and the
 manager comment.
 
+### CRM contracts
+
+With a `skeeks/cms` that has the «Договоры» section, the CRM tools include contracts of
+companies and client persons, through the employee's `forManager()` scope:
+
+- `cms_contract_type_list` (`cms.deal_reference.read`) — the kinds and their defaults;
+- `cms_contract_list`, `cms_contract_get` (`cms.deal.read`) — filters by client, kind, shown
+  state, signatures, control lists and term; the card with files (links), sendings, appendices
+  and agreements, services and the actions allowed now;
+- `cms_contract_create`, `cms_contract_update` (`cms.deal.write`) — the fields of the form;
+- `cms_contract_action` (`cms.deal.write`) — `sent`, `signed_our`, `signed_party`, `refusal`,
+  `terminate`, `reopen`: without `confirm` a check and a description of the consequence, with
+  `confirm=true` the mark. The second signature needs a confirmation that is already with the
+  contract (a signed copy or a scan attached in the section, or a sending through ЭДО with the
+  document number).
+
+Files are read only, there is no delete, and automatic prolongation stays with the system.
+`cms_deal_*` read and write `cms_contract_id` — the contract a service is provided under;
+`cms_deal_list` filters by `contract_control` and `cms_contract_id`. A contract the employee
+does not see is never named: the service says only `contract_set` and `contract_hidden`.
+
 ### Reading a CRM client (AI clients)
 
 Three read tools give an AI client the whole picture of a lead, a company or
