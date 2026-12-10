@@ -38,7 +38,66 @@ abstract class AbstractCmsService extends Component
         foreach ($this->secretAttributes as $attribute) {
             unset($data[$attribute]);
         }
+        if ($model instanceof \skeeks\cms\models\CmsDeal && array_key_exists('cms_contract_id', $data)) {
+            // The contract of a service (skeeks/cms Д1-2) is named only to an employee who sees it; otherwise
+            // only «указан» — wherever a service is serialized (its own tools, relations of other records).
+            $contractId = (int)$data['cms_contract_id'];
+            $data['contract_set'] = (bool)$contractId;
+            if ($contractId && !$this->visibleContractIds([$contractId])) {
+                unset($data['cms_contract_id']);
+                $data['contract_hidden'] = true;
+            }
+        }
         return $data;
+    }
+
+    /** @var array "<user id>:<contract id>" => bool, for one request */
+    private $_contractVisibility = [];
+
+    /**
+     * Which of the contracts the OAuth employee sees (CmsContractQuery::forManager()); one query for a page.
+     *
+     * @param int[] $ids
+     * @return int[]
+     */
+    protected function visibleContractIds(array $ids): array
+    {
+        $class = 'skeeks\\cms\\models\\CmsContract';
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (!$ids || !class_exists($class)) {
+            return [];
+        }
+        $prefix = (int)\Yii::$app->user->id.':';
+        $unknown = array_values(array_filter($ids, function ($id) use ($prefix) {
+            return !isset($this->_contractVisibility[$prefix.$id]);
+        }));
+        if ($unknown) {
+            $seen = array_map('intval', $class::find()->forManager(\Yii::$app->user->identity)
+                ->select($class::tableName().'.id')->andWhere([$class::tableName().'.id' => $unknown])->column());
+            foreach ($unknown as $id) {
+                $this->_contractVisibility[$prefix.$id] = in_array($id, $seen, true);
+            }
+        }
+
+        return array_values(array_filter($ids, function ($id) use ($prefix) {
+            return $this->_contractVisibility[$prefix.$id];
+        }));
+    }
+
+    /** A contract in a few fields: what it is and its shown state (the API returns CmsContract::getState()). */
+    protected function contractBrief($contract): array
+    {
+        return [
+            'id' => (int)$contract->id,
+            'title' => (string)$contract->asText(),
+            'kind_name' => (string)$contract->getKindName(),
+            'number' => $contract->number,
+            'contract_date' => $contract->contract_date,
+            'parent_id' => $contract->parent_id ? (int)$contract->parent_id : null,
+            'state' => (string)$contract->state,
+            'state_name' => (string)$contract->getStateName(),
+            'sign_state' => (string)$contract->signState,
+        ];
     }
 
     public function propertyData($property): array

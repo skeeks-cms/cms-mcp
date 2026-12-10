@@ -3,6 +3,7 @@
 namespace skeeks\cms\mcp\tools;
 
 use skeeks\cms\mcp\services\CmsCompanyService;
+use skeeks\cms\mcp\services\CmsContractService;
 use skeeks\cms\mcp\services\CmsContractorService;
 use skeeks\cms\mcp\services\CmsDealService;
 use skeeks\cms\mcp\services\CmsLeadService;
@@ -22,6 +23,7 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
     public $companyServiceConfig = CmsCompanyService::class;
     public $dealServiceConfig = CmsDealService::class;
     public $leadServiceConfig = CmsLeadService::class;
+    public $contractServiceConfig = CmsContractService::class;
     public $contractorServiceConfig = CmsContractorService::class;
     public $userServiceConfig = CmsUserService::class;
     public $projectServiceConfig = CmsProjectService::class;
@@ -64,7 +66,8 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
         $tools = array_merge($tools, $this->crud('cms_company_status', 'статуса компании', 'cms.company_reference', $company, 'status'));
         $tools = array_merge($tools, $this->crud('cms_company_category', 'категории компании', 'cms.company_reference', $company, 'category'));
 
-        $tools = array_merge($tools, $this->crud('cms_deal', 'услуги (cms_deal — услуга или обслуживание клиента, в интерфейсе «Услуги»; продажи — это сделки cms_lead)', 'cms.deal', $deal, 'deal', 'dealStats'));
+        $tools = array_merge($tools, $this->crud('cms_deal', 'услуги (cms_deal — услуга или обслуживание клиента, в интерфейсе «Услуги»; продажи — это сделки cms_lead)', 'cms.deal', $deal, 'deal', 'dealStats', ['list' => $this->dealListSchema()]));
+        $tools = array_merge($tools, $this->contractTools());
         $tools = array_merge($tools, $this->crud('cms_deal_type', 'типа услуги', 'cms.deal_reference', $deal, 'type'));
         $tools = array_merge($tools, $this->crud('cms_contractor', 'контрагента', 'cms.contractor', $contractor, 'contractor'));
         $tools = array_merge($tools, $this->crud('cms_project', 'проекта', 'cms.project', $project, 'project'));
@@ -115,6 +118,113 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
             $tools = array_merge($tools, $this->crud('shop_check', 'чека', 'cms.finance', \Yii::createObject($this->checkServiceConfig), 'check', 'checkStats'));
         }
         return $tools;
+    }
+
+    const DEAL_CONTRACT_HINT = ' cms_contract_id — договор, по которому оказывается услуга (cms_contract): основной договор того же клиента из cms_contract_list с available_for_deal_id; null снимает связь. В ответе contract_set — договор указан; если договор вам недоступен, вместо cms_contract_id приходит contract_hidden=true.';
+
+    /**
+     * Contracts of the CRM (skeeks/cms Д1, «Договоры»): a contract of a company or a person client, its
+     * appendices and agreements. A different thing from a service (cms_deal) and a deal (cms_lead).
+     * The same rights and rules as the screen (CmsContractQuery::forManager(), ContractService); an older
+     * core without contracts gets no tools. No delete, no file upload, no dated system actions.
+     */
+    protected function contractTools(): array
+    {
+        if (!class_exists('skeeks\\cms\\models\\CmsContract') || !class_exists('skeeks\\cms\\contract\\ContractActionForm')) {
+            return [];
+        }
+        $contract = \Yii::createObject($this->contractServiceConfig);
+        $about = 'Договор CRM (cms_contract, в интерфейсе «Договоры») — договор с компанией или клиентом, его приложения и соглашения; это не услуга (cms_deal) и не сделка (cms_lead). ';
+        $day = ['type' => ['string', 'integer', 'null'], 'description' => 'День: «2026-12-10» или unix-время.'];
+        $fields = [
+            'cms_company_id' => ['type' => ['integer', 'null'], 'description' => 'Компания — сторона договора. Указывается либо компания, либо cms_user_id.'],
+            'cms_user_id' => ['type' => ['integer', 'null'], 'description' => 'Клиент-человек — сторона договора, если компании нет.'],
+            'cms_contract_type_id' => ['type' => 'integer', 'description' => 'Вид договора из cms_contract_type_list; задаёт срок и продление нового договора.'],
+            'our_contractor_id' => ['type' => ['integer', 'null'], 'description' => 'Наш контрагент (cms_contractor с is_our=1); по умолчанию — как в последнем договоре.'],
+            'contractor_id' => ['type' => ['integer', 'null'], 'description' => 'Контрагент стороны — только из реквизитов этой компании или клиента.'],
+            'replaces_contract_id' => ['type' => ['integer', 'null'], 'description' => 'Какой договор этой же стороны заменяет.'],
+            'worker_id' => ['type' => ['integer', 'null'], 'description' => 'Ответственный сотрудник (cms_worker_list); по умолчанию — вы.'],
+            'number' => ['type' => ['string', 'null'], 'description' => 'Номер, вводится вручную; повтор номера — предупреждение в warnings, не отказ.'],
+            'contract_date' => ['type' => ['string', 'null'], 'description' => 'Дата договора, «2026-12-10».'],
+            'subject' => ['type' => ['string', 'null']],
+            'comment' => ['type' => ['string', 'null']],
+            'start_at' => $day,
+            'end_at' => ['type' => ['string', 'integer', 'null'], 'description' => 'Последний день срока, «2026-12-10»; null — бессрочный.'],
+            'is_auto_prolong' => ['type' => ['boolean', 'integer']],
+            'prolong_months' => ['type' => ['integer', 'null']],
+            'notice_days' => ['type' => ['integer', 'null'], 'description' => 'За сколько дней до окончания срока заявляется отказ от продления.'],
+            'remind_days' => ['type' => ['integer', 'null'], 'description' => 'За сколько дней до срока отказа напомнить.'],
+            'parent_start_at' => ['type' => ['string', 'integer', 'null'], 'description' => 'Только для доп. соглашения: новое начало действия основного договора.'],
+            'parent_end_at' => ['type' => ['string', 'integer', 'null'], 'description' => 'Только для доп. соглашения: новый последний день основного договора.'],
+        ];
+        $notWritten = ' Отметки отправки, подписей, отказа и расторжения ставятся только через cms_contract_action; файлы прикрепляются в разделе «Договоры», через API они только читаются.';
+
+        return [
+            $this->tool('cms_contract_type_list', 'Виды договоров сайта (справочник): название и значения по умолчанию нового договора — срок, автопродление, дни отказа и напоминания.', 'cms.deal_reference.read', [$contract, 'typeList'], $this->object([
+                'include_inactive' => ['type' => 'boolean', 'description' => 'Показать и выключенные виды.'],
+                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0],
+            ])),
+            $this->tool('cms_contract_list', $about.'Список договоров, доступных вам: клиент виден целиком либо договор ваш (вы автор или ответственный). По умолчанию только основные договоры; приложения и соглашения — с with_children=true или по parent_id. state — состояние, как его видит человек (по статусу и датам). Пример: {"cms_company_id":15,"state":"active","sign_state":"both"}.', 'cms.deal.read', [$contract, 'contractList'], $this->object([
+                'q' => ['type' => 'string', 'description' => 'Номер, название или ИНН стороны.'],
+                'cms_company_id' => ['type' => 'integer'],
+                'cms_user_id' => ['type' => 'integer', 'description' => 'Клиент-человек — сторона договора.'],
+                'cms_contract_type_id' => ['type' => ['integer', 'array'], 'items' => ['type' => 'integer']],
+                'state' => ['type' => 'string', 'enum' => ['draft', 'pending', 'active', 'refusal', 'expired', 'terminated'], 'description' => 'draft — черновик; pending — ожидает вступления в силу; active — действует; refusal — заявлен отказ; expired — истёк; terminated — расторгнут.'],
+                'sign_state' => ['type' => 'string', 'enum' => ['none', 'our', 'party', 'both'], 'description' => 'none — не подписан; our — только нами; party — только контрагентом; both — обеими сторонами.'],
+                'control' => ['type' => 'string', 'enum' => ['sent_unsigned', 'no_party_sign', 'no_our_copy', 'refusal_soon'], 'description' => 'Списки для разбора: отправлены и не подписаны; нет подписи контрагента; нет нашего экземпляра (подписан, а файла нет); срок отказа от продления близко.'],
+                'send_method' => ['type' => 'string', 'enum' => ['email', 'edo', 'paper']],
+                'end_from' => ['type' => ['string', 'integer'], 'description' => 'Срок окончания (последний день) не раньше этого дня.'],
+                'end_to' => ['type' => ['string', 'integer'], 'description' => 'Срок окончания не позже этого дня.'],
+                'without_term' => ['type' => 'boolean', 'description' => 'Только бессрочные.'],
+                'date_from' => ['type' => ['string', 'integer'], 'description' => 'Дата договора — с.'],
+                'date_to' => ['type' => ['string', 'integer'], 'description' => 'Дата договора — по.'],
+                'worker_id' => ['type' => 'integer', 'description' => 'Ответственный.'],
+                'our_contractor_id' => ['type' => 'integer'],
+                'parent_id' => ['type' => 'integer', 'description' => 'Приложения и соглашения этого договора.'],
+                'with_children' => ['type' => 'boolean', 'description' => 'Показывать и приложения с соглашениями.'],
+                'child_kind' => ['type' => 'string', 'enum' => ['appendix', 'addendum', 'termination']],
+                'available_for_deal_id' => ['type' => 'integer', 'description' => 'Договоры, которые можно указать у этой услуги (cms_deal): основные договоры её клиента, чужие черновики не предлагаются.'],
+                'sort_by' => ['type' => 'string', 'enum' => ['id', 'created_at', 'contract_date', 'start_at', 'end_at', 'number']],
+                'sort_direction' => ['type' => 'string', 'enum' => ['asc', 'desc']],
+                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0],
+            ])),
+            $this->tool('cms_contract_get', $about.'Договор по id: состояние и подписи, стороны (реквизиты — зафиксированные при отправке или подписании, иначе текущие), файлы по ролям со ссылками, история отправок, приложения и соглашения, услуги по договору (deals — доступные вам, deals_hidden — сколько недоступных), allowed_actions — какие действия сейчас возможны.', 'cms.deal.read', [$contract, 'contractGet'], $this->idSchema()),
+            $this->tool('cms_contract_create', $about.'Создание договора от текущего OAuth-пользователя. Сначала найдите клиента (cms_company_list) и вид (cms_contract_type_list); без срока в запросе срок и продление берутся из вида. Новый договор — черновик; status=active (старый уже подписанный договор) принимается только с подтверждающим файлом, поэтому вносится в разделе «Договоры». Приложение или соглашение: parent_id и child_kind — сторона и вид берутся из основного договора.'.$notWritten, 'cms.deal.write', [$contract, 'contractCreate'], $this->object($fields + [
+                'status' => ['type' => 'string', 'enum' => ['draft', 'active']],
+                'parent_id' => ['type' => 'integer', 'description' => 'Основной договор — для приложения или соглашения.'],
+                'child_kind' => ['type' => 'string', 'enum' => ['appendix', 'addendum', 'termination'], 'description' => 'appendix — приложение; addendum — доп. соглашение; termination — соглашение о расторжении.'],
+                'attributes' => ['type' => 'object'],
+            ])),
+            $this->tool('cms_contract_update', $about.'Редактирование договора. Расторгнутый договор не редактируется; после первой отправки или подписи стороны и контрагенты зафиксированы.'.$notWritten, 'cms.deal.write', [$contract, 'contractUpdate'], $this->object(['id' => ['type' => 'integer']] + $fields + ['attributes' => ['type' => 'object']], ['id'])),
+            $this->tool('cms_contract_action', $about.'Отметка по договору, как кнопки карточки: sent — отправлен (date, method: email, edo, paper; для ЭДО edo_operator и edo_external_id; recipient; cms_storage_file_id — какой файл договора отправлен); signed_our — подписан нами; signed_party — подписан контрагентом; refusal — заявлен отказ (side: our или party; ends_at — до какого дня действует, по умолчанию конец срока); terminate — расторгнуть (reason); reopen — вернуть в работу (только администратор). Без confirm ничего не сохраняется: проверяются правила и возвращается requires_confirmation с описанием последствий — покажите его человеку и повторите с confirm=true. Вторая подпись (договор становится подписанным обеими сторонами и действующим) принимается только с подтверждением: файл «Подписан обеими сторонами» или «Скан» у договора либо отправка через ЭДО с номером документа; файл прикрепляет человек в разделе «Договоры». Автопродление и прекращение по заявленному отказу выполняет система по датам, удаления нет.', 'cms.deal.write', [$contract, 'contractAction'], $this->object([
+                'id' => ['type' => 'integer'],
+                'action' => ['type' => 'string', 'enum' => ['sent', 'signed_our', 'signed_party', 'refusal', 'terminate', 'reopen']],
+                'date' => ['type' => ['string', 'integer'], 'description' => 'День действия, «2026-12-10»; по умолчанию сегодня.'],
+                'method' => ['type' => 'string', 'enum' => ['email', 'edo', 'paper'], 'description' => 'Способ отправки для sent.'],
+                'edo_operator' => ['type' => 'string'],
+                'edo_external_id' => ['type' => 'string', 'description' => 'Номер документа у оператора ЭДО.'],
+                'recipient' => ['type' => 'string', 'description' => 'Кому отправлен.'],
+                'cms_storage_file_id' => ['type' => 'integer', 'description' => 'Файл этого договора из cms_contract_get.files.'],
+                'comment' => ['type' => 'string'],
+                'side' => ['type' => 'string', 'enum' => ['our', 'party'], 'description' => 'Кто заявил отказ.'],
+                'ends_at' => ['type' => ['string', 'integer'], 'description' => 'Для refusal: последний день действия договора.'],
+                'reason' => ['type' => 'string', 'description' => 'Причина расторжения.'],
+                'confirm' => ['type' => 'boolean'],
+            ], ['id', 'action'])),
+        ];
+    }
+
+    protected function dealListSchema(): array
+    {
+        $schema = $this->listSchema();
+        foreach (['cms_deal_type_id', 'cms_company_id', 'cms_user_id', 'cms_lead_id'] as $field) {
+            $schema['properties'][$field] = ['type' => 'integer'];
+        }
+        $schema['properties']['is_active'] = ['type' => ['boolean', 'integer']];
+        $schema['properties']['overdue'] = ['type' => 'boolean', 'description' => 'Включённые услуги с прошедшим сроком окончания.'];
+        $schema['properties']['contract_control'] = ['type' => 'string', 'enum' => ['none', 'active_none', 'ended', 'has'], 'description' => 'По договору услуги: none — без договора; active_none — действующие услуги без договора; ended — действующие услуги, договор которых истёк или расторгнут; has — с договором.'];
+        $schema['properties']['cms_contract_id'] = ['type' => 'integer', 'description' => 'Услуги по этому договору (cms_contract); договор должен быть доступен вам.'];
+        return $schema;
     }
 
     /**
@@ -259,10 +369,11 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
     {
         $createDescription = 'Создание '.$label.' от текущего OAuth-пользователя.';
         if ($prefix === 'cms_company') { $createDescription .= ' Возможные дубли возвращаются для подтверждения пользователя.'; }
-        if ($prefix === 'cms_deal') { $createDescription .= ' Перед созданием получите cms_deal_type_list и уточните неоднозначный тип.'; }
+        if ($prefix === 'cms_deal') { $createDescription .= ' Перед созданием получите cms_deal_type_list и уточните неоднозначный тип.'.self::DEAL_CONTRACT_HINT; }
         if ($prefix === 'cms_task') { $createDescription .= ' Статус определяется сервером; для начала работы используйте cms_task_action. Перед созданием разрешите компанию, проект и исполнителя через соответствующие list-инструменты; неоднозначный выбор уточните у пользователя.'; }
         $updateDescription = 'Редактирование '.$label.'. Автор системных полей не принимается из MCP.';
         if ($prefix === 'cms_task') { $updateDescription .= ' Поле status недоступно для записи; используйте cms_task_action.'; }
+        if ($prefix === 'cms_deal') { $updateDescription .= self::DEAL_CONTRACT_HINT; }
         if ($prefix === 'cms_company') { $updateDescription .= ' category_ids и manager_ids полностью заменяют соответствующие связи; пустой массив очищает их.'; }
         if ($prefix === 'cms_company_phone' || $prefix === 'cms_company_email') {
             $createDescription .= ' Если такой контакт уже есть у другой компании, сохранение отклоняется с ответом «уже есть, ответственный …»; добавить его можно только с duplicate_reason — почему это другая компания (запись отмечается как возможный повтор).';

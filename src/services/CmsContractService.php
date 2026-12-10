@@ -1,0 +1,509 @@
+<?php
+
+namespace skeeks\cms\mcp\services;
+
+use skeeks\cms\contract\ContractActionForm;
+use skeeks\cms\contract\ContractService;
+use skeeks\cms\models\CmsContract;
+use skeeks\cms\models\CmsContractFile;
+use skeeks\cms\models\CmsContractSend;
+use skeeks\cms\models\CmsContractType;
+use skeeks\cms\models\CmsDeal;
+use skeeks\cms\models\queries\CmsContractQuery;
+use yii\base\Exception;
+
+/**
+ * Contracts of the CRM («Договоры», skeeks/cms step Д1) for MCP/REST.
+ *
+ * The same path as the screen: records only through CmsContractQuery::forManager() of the OAuth
+ * employee, create/update through the validated model (`save()`), every mark through
+ * contract\ContractActionForm → contract\ContractService. Nothing here writes a mark, a status
+ * or a file directly; the dated system actions (prolong, endRefusal) and deleting are not exposed.
+ * Files are read only: attaching goes through the upload area of a form (see AGENTS.md).
+ */
+class CmsContractService extends AbstractCmsService
+{
+    /** Fields a person fills in the form. */
+    protected $writable = [
+        'cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'replaces_contract_id', 'our_contractor_id', 'contractor_id',
+        'worker_id', 'number', 'contract_date', 'subject', 'comment', 'is_auto_prolong', 'prolong_months', 'notice_days', 'remind_days',
+    ];
+
+    /** Day fields: «2026-12-10» or a unix time, stored as the midnight of the day (CmsContract::dayTimeZone()). */
+    protected $dayFields = ['start_at', 'end_at'];
+
+    /** Written only by the actions (cms_contract_action) or by the system. */
+    protected $actionOnly = [
+        'signed_our_at', 'signed_party_at', 'sent_at', 'send_method', 'refusal_at', 'refusal_side', 'ends_at_planned',
+        'terminated_at', 'termination_reason', 'snapshot_at',
+    ];
+
+    /** API action => ContractService action. */
+    public static function actions(): array
+    {
+        return [
+            'sent' => ContractService::ACTION_SENT,
+            'signed_our' => ContractService::ACTION_SIGN_OUR,
+            'signed_party' => ContractService::ACTION_SIGN_PARTY,
+            'refusal' => ContractService::ACTION_REFUSE,
+            'terminate' => ContractService::ACTION_TERMINATE,
+            'reopen' => ContractService::ACTION_REOPEN,
+        ];
+    }
+
+    /** The package code may be installed before the migration of the contracts. */
+    protected function requireReady(): void
+    {
+        if (!CmsContract::ready()) {
+            throw new Exception('Договоры на этом сайте ещё не подключены: примените миграции skeeks/cms.');
+        }
+    }
+
+    protected function query(): CmsContractQuery
+    {
+        return CmsContract::find()->forManager(\Yii::$app->user->identity)->cmsSite();
+    }
+
+    protected function findContract(array $a): CmsContract
+    {
+        $this->requireReady();
+        $id = (int)($a['id'] ?? 0);
+        if (!$id) {
+            throw new Exception('id is required.');
+        }
+        $model = $this->query()->andWhere([CmsContract::tableName().'.id' => $id])->one();
+        if (!$model) {
+            throw new Exception('Договор #'.$id.' не найден или недоступен.');
+        }
+
+        return $model;
+    }
+
+    // ------------------------------------------------------------------ read
+
+    public function typeList(array $a): array
+    {
+        $this->requireReady();
+        $query = CmsContractType::find()->cmsSite()->orderBy(['sort' => SORT_ASC, 'name' => SORT_ASC]);
+        if (empty($a['include_inactive'])) {
+            $query->andWhere(['is_active' => 1]);
+        }
+
+        return $this->page($query, $a);
+    }
+
+    public function contractList(array $a): array
+    {
+        $this->requireReady();
+        $f = array_merge((array)($a['filters'] ?? []), $a);
+        $t = CmsContract::tableName();
+        $given = static fn(string $key) => array_key_exists($key, $f) && $f[$key] !== '' && $f[$key] !== null;
+
+        if ($given('available_for_deal_id')) {
+            // What may be chosen for this service: the one list of the form, the card window and the API.
+            if (!CmsDeal::hasContractColumn()) {
+                throw new Exception('available_for_deal_id: связь услуги с договором на этом сайте ещё не подключена.');
+            }
+            $deal = $this->findAllowed(CmsDeal::class, ['id' => (int)$f['available_for_deal_id']]);
+            $query = $deal->availableContracts(\Yii::$app->user->identity)->cmsSite();
+        } else {
+            $query = $this->query();
+        }
+
+        foreach (['cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'worker_id', 'our_contractor_id', 'contractor_id', 'child_kind', 'replaces_contract_id'] as $attribute) {
+            if ($given($attribute)) {
+                $query->andWhere([$t.'.'.$attribute => $f[$attribute]]);
+            }
+        }
+        if ($given('send_method')) {
+            $query->andWhere([$t.'.send_method' => $this->oneOf('send_method', $f['send_method'], array_keys(CmsContractSend::methods()))]);
+        }
+        if ($given('parent_id')) {
+            $query->andWhere([$t.'.parent_id' => (int)$f['parent_id']]);
+        } elseif (empty($f['with_children'])) {
+            // As the list of the section: appendices and agreements are opened from their contract.
+            $query->main();
+        }
+        if ($given('state')) {
+            $query->state($this->oneOf('state', $f['state'], array_keys(CmsContract::states())));
+        }
+        if ($given('sign_state')) {
+            $query->signed($this->oneOf('sign_state', $f['sign_state'], array_keys(CmsContract::signStates())));
+        }
+        if ($given('control')) {
+            $query->control($this->oneOf('control', $f['control'], array_keys(CmsContractQuery::controls())));
+        }
+        if (!empty($f['q'])) {
+            $query->search((string)$f['q']);
+        }
+        // The term: the last day of the contract, both borders included.
+        if ($given('end_from')) {
+            $query->andWhere(['>=', $t.'.end_at', $this->day($f['end_from'], 'end_from')]);
+        }
+        if ($given('end_to')) {
+            $query->andWhere(['<=', $t.'.end_at', $this->day($f['end_to'], 'end_to')]);
+        }
+        if (!empty($f['without_term'])) {
+            $query->andWhere([$t.'.end_at' => null]);
+        }
+        if ($given('date_from')) {
+            $query->andWhere(['>=', $t.'.contract_date', $this->dayText($this->day($f['date_from'], 'date_from'))]);
+        }
+        if ($given('date_to')) {
+            $query->andWhere(['<=', $t.'.contract_date', $this->dayText($this->day($f['date_to'], 'date_to'))]);
+        }
+
+        $sort = $this->oneOf('sort_by', $f['sort_by'] ?? 'id', ['id', 'created_at', 'contract_date', 'start_at', 'end_at', 'number']);
+        $query->orderBy([$t.'.'.$sort => ($f['sort_direction'] ?? 'desc') === 'asc' ? SORT_ASC : SORT_DESC, $t.'.id' => SORT_DESC]);
+
+        return $this->page($query->with(['contractType', 'company', 'user', 'worker']), $a, function (CmsContract $model) {
+            return $this->contractData($model, false);
+        });
+    }
+
+    public function contractGet(array $a): array
+    {
+        return $this->contractData($this->findContract($a), true);
+    }
+
+    // ----------------------------------------------------------------- write
+
+    public function contractCreate(array $a): array
+    {
+        $this->requireReady();
+        $source = $this->source($a);
+        $this->refuseActionFields($source);
+
+        $model = new CmsContract();
+        $model->loadDefaultValues();
+        $model->status = $this->oneOf('status', $source['status'] ?? CmsContract::STATUS_DRAFT, [CmsContract::STATUS_DRAFT, CmsContract::STATUS_ACTIVE]);
+
+        if (!empty($source['parent_id'])) {
+            // A child document: the side, the contractors and the kind are those of its contract (the model copies them).
+            $parent = $this->query()->main()->andWhere([CmsContract::tableName().'.id' => (int)$source['parent_id']])->one();
+            if (!$parent) {
+                throw new Exception('Основной договор не найден или недоступен.');
+            }
+            $model->parent_id = (int)$parent->id;
+            $model->child_kind = $this->oneOf('child_kind', $source['child_kind'] ?? '', array_keys(CmsContract::childKinds()));
+            $model->cms_contract_type_id = (int)$parent->cms_contract_type_id;
+        } else {
+            $model->cms_contract_type_id = (int)($source['cms_contract_type_id'] ?? 0) ?: $this->defaultTypeId();
+            if (!array_key_exists('our_contractor_id', $source)) {
+                $model->our_contractor_id = CmsContract::defaultOurContractorId();
+            }
+            // As the form: the kind gives the term and the prolongation, the request replaces what it names.
+            if (array_key_exists('start_at', $source)) {
+                $model->start_at = $this->day($source['start_at'], 'start_at');
+            }
+            $model->applyTypeDefaults();
+        }
+        if (!array_key_exists('contract_date', $source)) {
+            $model->contract_date = $this->dayText(CmsContract::today());
+        }
+        $this->fill($model, $source);
+
+        return $this->persist($model);
+    }
+
+    public function contractUpdate(array $a): array
+    {
+        $model = $this->findContract($a);
+        $source = $this->source($a);
+        $this->refuseActionFields($source);
+        foreach (['status', 'parent_id', 'child_kind'] as $attribute) {
+            if (array_key_exists($attribute, $source) && (string)$source[$attribute] !== (string)$model->{$attribute}) {
+                throw new Exception($attribute === 'status'
+                    ? 'status: статус договора меняется действиями — cms_contract_action.'
+                    : $attribute.': документ нельзя перенести в другой договор или сменить его вид.');
+            }
+        }
+        if ($reason = ContractService::instance()->denyReason(ContractService::ACTION_UPDATE, $model)) {
+            throw new Exception($reason);
+        }
+        $this->fill($model, $source);
+
+        return $this->persist($model);
+    }
+
+    public function contractAction(array $a): array
+    {
+        $model = $this->findContract($a);
+        $actions = static::actions();
+        $name = (string)($a['action'] ?? '');
+        if (!isset($actions[$name])) {
+            throw new Exception('action: '.implode(', ', array_keys($actions)).'.');
+        }
+
+        // The window of the card: the same form says everything the service would refuse.
+        $form = new ContractActionForm(['contract' => $model, 'action' => $actions[$name]]);
+        $input = [];
+        foreach (['method', 'edo_operator', 'edo_external_id', 'recipient', 'comment', 'side', 'reason'] as $attribute) {
+            if (array_key_exists($attribute, $a)) {
+                $input[$attribute] = $a[$attribute];
+            }
+        }
+        if (array_key_exists('cms_storage_file_id', $a)) {
+            $input['storage_file_id'] = (int)$a['cms_storage_file_id'] ?: null;
+        }
+        foreach (['date', 'ends_at'] as $attribute) {
+            if (array_key_exists($attribute, $a) && $a[$attribute] !== null && $a[$attribute] !== '') {
+                $input[$attribute] = $this->day($a[$attribute], $attribute);
+            }
+        }
+        $form->setAttributes($input);
+        if (!$form->validate()) {
+            throw new Exception(implode(' ', array_values($form->getFirstErrors())));
+        }
+
+        if (empty($a['confirm'])) {
+            return [
+                'requires_confirmation' => true,
+                'action' => $name,
+                'message' => $this->actionPreview($name, $model, $form),
+                'confirm_with' => ['confirm' => true],
+                'contract' => $this->contractBrief($model),
+            ];
+        }
+
+        if (!$form->apply()) {
+            throw new Exception(implode(' ', array_values($form->getFirstErrors())));
+        }
+
+        return ['applied' => $name] + $this->contractData(CmsContract::findOne((int)$model->id), true);
+    }
+
+    /** What the action will do — for the person who confirms it. */
+    protected function actionPreview(string $name, CmsContract $model, ContractActionForm $form): string
+    {
+        $what = $model->asText();
+        $date = CmsContract::formatDay((int)$form->date);
+        switch ($name) {
+            case 'sent':
+                return $what.': будет отмечена отправка '.$date.' ('.mb_strtolower((string)(CmsContractSend::methods()[$form->method] ?? $form->method)).')'
+                    .($model->snapshot_at ? '.' : '; реквизиты сторон будут зафиксированы.');
+            case 'signed_our':
+            case 'signed_party':
+                $text = $what.': будет отмечена подпись '.($name === 'signed_our' ? 'нашей стороны' : 'контрагента').' '.$date.'.';
+                if ($form->isSecondSignature() && $model->status === CmsContract::STATUS_DRAFT) {
+                    $text .= ' Это вторая подпись: документ станет действующим'.($model->start_at ? '.' : ' с '.$date.'.');
+                }
+
+                return $text.($model->snapshot_at ? '' : ' Реквизиты сторон будут зафиксированы.');
+            case 'refusal':
+                return $what.': будет отмечен отказ от '.$date.' ('.($form->side === CmsContract::SIDE_OUR ? 'заявили мы' : 'заявил контрагент')
+                    .'), договор действует до '.CmsContract::formatDay((int)$form->ends_at).' и после этого дня прекращается.';
+            case 'terminate':
+                $drafts = (int)$model->getChildren()->andWhere(['status' => CmsContract::STATUS_DRAFT])->count();
+
+                return $what.': будет расторгнут '.$date.'.'.($drafts ? ' Черновиков приложений и соглашений будет закрыто: '.$drafts.'.' : '')
+                    .' Вернуть договор в работу после этого может только администратор.';
+            case 'reopen':
+                return $what.': вернётся в черновик, отметки подписей, отказа и расторжения и зафиксированные реквизиты будут сняты; история отправок останется.';
+        }
+
+        return $what;
+    }
+
+    // --------------------------------------------------------------- helpers
+
+    protected function source(array $a): array
+    {
+        $source = array_merge($a, (array)($a['attributes'] ?? []));
+        unset($source['attributes']);
+
+        return $source;
+    }
+
+    /** Marks and the snapshot are never written from arguments. */
+    protected function refuseActionFields(array $source): void
+    {
+        foreach ($this->actionOnly as $attribute) {
+            if (array_key_exists($attribute, $source)) {
+                throw new Exception($attribute.': отметки договора ставятся действиями — cms_contract_action.');
+            }
+        }
+        foreach (['files', 'newFiles', 'fileRoles', 'new_files', 'file_roles'] as $attribute) {
+            if (array_key_exists($attribute, $source)) {
+                throw new Exception($attribute.': файлы договора через API не прикрепляются и не меняются — это делается в разделе «Договоры».');
+            }
+        }
+    }
+
+    protected function fill(CmsContract $model, array $source): void
+    {
+        $writable = $this->writable;
+        if ($model->parent_id) {
+            // A child keeps the side, the contractors and the kind of its contract.
+            $writable = array_diff($writable, ['cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'our_contractor_id', 'contractor_id', 'replaces_contract_id']);
+        }
+        foreach ($writable as $attribute) {
+            if (array_key_exists($attribute, $source)) {
+                $model->{$attribute} = $source[$attribute];
+            }
+        }
+        foreach ($this->dayFields as $attribute) {
+            if (array_key_exists($attribute, $source)) {
+                $model->{$attribute} = $this->day($source[$attribute], $attribute);
+            }
+        }
+        // An additional agreement may change the term of its contract (the optional block of its form).
+        foreach (['parent_start_at' => 'parentStartAt', 'parent_end_at' => 'parentEndAt'] as $argument => $property) {
+            if (array_key_exists($argument, $source)) {
+                $model->{$property} = $this->day($source[$argument], $argument);
+            }
+        }
+    }
+
+    protected function persist(CmsContract $model): array
+    {
+        $transaction = \Yii::$app->db->beginTransaction();
+        try {
+            $this->save($model, 'Договор не сохранён');
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
+        }
+        $data = $this->contractData(CmsContract::findOne((int)$model->id), true);
+        if ($model->hasNumberDuplicate()) {
+            $data['warnings'][] = 'Такой номер уже есть у другого договора этого вида.';
+        }
+
+        return $data;
+    }
+
+    /** The only active kind of the site; several — the caller chooses. */
+    protected function defaultTypeId(): int
+    {
+        $ids = CmsContractType::find()->cmsSite()->andWhere(['is_active' => 1])->select('id')->limit(2)->column();
+        if (count($ids) !== 1) {
+            throw new Exception('cms_contract_type_id: укажите вид договора из cms_contract_type_list.');
+        }
+
+        return (int)$ids[0];
+    }
+
+    protected function oneOf(string $field, $value, array $allowed): string
+    {
+        if (!is_scalar($value) || !in_array((string)$value, $allowed, true)) {
+            throw new Exception($field.': '.implode(', ', $allowed).'.');
+        }
+
+        return (string)$value;
+    }
+
+    /** «2026-12-10» or a unix time → the midnight of that day in the zone of the date fields; empty → null. */
+    protected function day($value, string $field): ?int
+    {
+        if ($value === null || $value === '' || $value === 0 || $value === '0') {
+            return null;
+        }
+        $zone = CmsContract::dayTimeZone();
+        try {
+            $date = is_numeric($value)
+                ? (new \DateTimeImmutable('@'.(int)$value))->setTimezone($zone)
+                : new \DateTimeImmutable(trim((string)$value), $zone);
+        } catch (\Throwable $e) {
+            throw new Exception($field.': дата указана неверно, нужен вид 2026-12-10.');
+        }
+
+        return $date->setTime(0, 0)->getTimestamp();
+    }
+
+    protected function dayText($day): ?string
+    {
+        return $day ? (new \DateTimeImmutable('@'.(int)$day))->setTimezone(CmsContract::dayTimeZone())->format('Y-m-d') : null;
+    }
+
+    // ------------------------------------------------------------- serialize
+
+    protected function contractData(CmsContract $m, bool $full): array
+    {
+        $data = $this->recordData($m) + $this->contractBrief($m);
+        $data['sign_state_name'] = (string)(CmsContract::signStates()[$m->signState] ?? $m->signState);
+        $data['last_day'] = $this->dayText($m->getLastDay());
+        // The day fields once more as «2026-12-10» in the zone of the date fields.
+        foreach (['start_at' => 'start_date', 'end_at' => 'end_date', 'sent_at' => 'sent_date', 'signed_our_at' => 'signed_our_date', 'signed_party_at' => 'signed_party_date',
+                     'refusal_at' => 'refusal_date', 'ends_at_planned' => 'ends_planned_date', 'terminated_at' => 'terminated_date'] as $attribute => $key) {
+            $data[$key] = $this->dayText($m->{$attribute});
+        }
+        $data['type'] = $m->contractType ? ['id' => (int)$m->contractType->id, 'name' => (string)$m->contractType->name] : null;
+        $data['company'] = $m->company ? ['id' => (int)$m->company->id, 'name' => (string)$m->company->name] : null;
+        $data['user'] = $this->userReference($m->user);
+        $data['worker'] = $this->userReference($m->worker);
+        if (!$full) {
+            return $data;
+        }
+
+        $data['our_requisites'] = $m->getOurRequisites();
+        $data['party_requisites'] = $m->getPartyRequisites();
+        $data['has_sign_proof'] = $m->hasSignProof();
+
+        $data['files'] = [];
+        foreach ($m->contractFiles as $file) {
+            $stored = $file->storageFile;
+            if (!$stored) {
+                continue;
+            }
+            $data['files'][] = [
+                'cms_storage_file_id' => (int)$stored->id,
+                'role' => (string)$file->role,
+                'role_name' => CmsContractFile::roleName($file->role),
+                'name' => (string)($stored->original_name ?: $stored->fileName),
+                'size' => (int)$stored->size,
+                'mime_type' => (string)$stored->mime_type,
+                'url' => $stored->absoluteSrc,
+            ];
+        }
+
+        $data['sends'] = array_map(function (CmsContractSend $send) {
+            return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at)];
+        }, $m->sends);
+
+        $data['parent'] = $m->parent_id ? $this->linkedContract((int)$m->parent_id) : null;
+        // As the card: the appendices and agreements of a contract the employee sees.
+        $data['children'] = array_map([$this, 'contractBrief'], $m->children);
+        $data['replaces'] = $m->replaces_contract_id ? $this->linkedContract((int)$m->replaces_contract_id) : null;
+        $data['replaced_by'] = array_map(function (CmsContract $newer) {
+            return $this->linkedContract((int)$newer->id);
+        }, $m->replacedBy);
+
+        // The services under the contract: only those the employee sees, and how many he does not.
+        if (CmsDeal::hasContractColumn()) {
+            $total = (int)$m->getDeals()->count();
+            $visible = $m->getDeals()->forManager(\Yii::$app->user->identity)->orderBy([CmsDeal::tableName().'.id' => SORT_DESC]);
+            $visibleCount = (int)(clone $visible)->count();
+            $data['deals'] = array_map(static function (CmsDeal $deal) {
+                return [
+                    'id' => (int)$deal->id, 'name' => (string)$deal->name, 'cms_deal_type_id' => (int)$deal->cms_deal_type_id,
+                    'is_active' => (int)$deal->is_active, 'start_at' => $deal->start_at, 'end_at' => $deal->end_at,
+                    'amount' => $deal->amount, 'currency_code' => $deal->currency_code,
+                ];
+            }, $visible->limit(100)->all());
+            $data['deals_total'] = $total;
+            $data['deals_hidden'] = max(0, $total - $visibleCount);
+        }
+
+        $service = ContractService::instance();
+        $data['can_update'] = $service->can(ContractService::ACTION_UPDATE, $m);
+        $data['allowed_actions'] = array_keys(array_filter(static::actions(), static function (string $action) use ($service, $m) {
+            return $service->can($action, $m);
+        }));
+
+        return $data;
+    }
+
+    /** A related main contract: named only when the employee sees it. */
+    protected function linkedContract(int $id): array
+    {
+        $contract = $this->query()->andWhere([CmsContract::tableName().'.id' => $id])->one();
+
+        return $contract ? $this->contractBrief($contract) : ['hidden' => true];
+    }
+
+    protected function userReference($user): ?array
+    {
+        return $user ? ['id' => (int)$user->id, 'display_name' => (string)$user->displayName] : null;
+    }
+}
