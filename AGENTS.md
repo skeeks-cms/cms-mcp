@@ -427,10 +427,17 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   in both cases — «подпись обеих сторон только с подтверждением» is
   `CmsContract::SIGN_PROOF_ERROR`.
 - `sent` only records that a person has sent the contract; the CRM sends nothing (the preview
-  says so). It needs a file of the contract (`CmsContract::sentFileError()`, a rule of the
-  service): without files the answer is `CmsContract::SENT_FILE_ERROR`, the only file is taken by
-  default, of several `cms_storage_file_id` must name one (`SENT_FILE_CHOOSE_ERROR`). The API
-  attaches no files, so a person attaches the file in the card first.
+  says so). What it needs is `CmsContract::sentFileError()`, a rule of the service. Through ЭДО —
+  `edo_operator` and `edo_external_id`, no file (`SENT_EDO_ERROR` without them and without a
+  file). By mail and on paper — a file of the contract: without files the answer is
+  `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
+  name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
+  in the card first.
+- `signed_our` / `signed_party` with `edo_external_id` set `ContractActionForm::$proof` to ЭДО:
+  when the mark is the second signature and the contract has no confirmation, the service
+  records a sending through ЭДО on the day of the signature in the same transaction
+  (`SIGN_PROOF_EDO_ERROR` without the operator). Without a confirmation the answer is the short
+  `SIGN_PROOF_WINDOW_ERROR`.
 - Not exposed on purpose: `prolong` and `endRefusal` (the daily job), deleting, and file upload.
   Files are read only (`files` of `cms_contract_get`: role, name, `download_url` — the protected
   download of the contract card, which needs the employee's CRM session; the public address of

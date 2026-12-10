@@ -132,8 +132,10 @@ companies and client persons, through the employee's `forManager()` scope:
   `confirm=true` the mark. The second signature needs a confirmation that is already with the
   contract (a signed copy or a scan attached in the section, or a sending through ЭДО with the
   document number). `sent` is a record that a person has sent the contract (nothing is sent by
-  the CRM) and needs a file of the contract: the only one is taken, of several
-  `cms_storage_file_id` names one.
+  the CRM). Through ЭДО the operator and the document number are enough; by mail and on paper
+  it needs a file of the contract: the only one is taken, of several `cms_storage_file_id`
+  names one. A second signature may name the ЭДО document itself (`edo_operator`,
+  `edo_external_id`): the sending through ЭДО is recorded with it.
 
 Files are read only, there is no delete, and automatic prolongation stays with the system.
 `cms_deal_*` read and write `cms_contract_id` — the contract a service is provided under;

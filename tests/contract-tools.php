@@ -234,13 +234,16 @@ try {
         refused('cms_contract_action', ['id' => $id, 'action' => 'prolong', 'confirm' => true], 'The dated system actions are not exposed');
         refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'confirm' => true], 'A token without the write scope marks nothing', true);
         // A sending is marked only with a file of the contract (step Д1-6); the API attaches none, a person does.
+        // By mail and on paper — a file; through ЭДО — the operator and the number of the document (owner's decision 11.12.2026).
         foreach ([false, true] as $confirm) {
-            foreach (['email', 'edo', 'paper'] as $method) {
+            foreach (['email' => CmsContract::SENT_FILE_ERROR, 'paper' => CmsContract::SENT_FILE_ERROR, 'edo' => CmsContract::SENT_EDO_ERROR] as $method => $text) {
                 $message = refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => $method, 'edo_external_id' => 'DOC-0', 'confirm' => $confirm],
-                    'sent without a file of the contract: '.$method.($confirm ? '' : ' (dry run)'));
-                check(mb_strpos($message, CmsContract::SENT_FILE_ERROR) !== false, 'with the text of the interface');
+                    'sent without a file of the contract (ЭДО: without the operator): '.$method.($confirm ? '' : ' (dry run)'));
+                check(mb_strpos($message, $text) !== false, 'with the text of the interface');
             }
         }
+        $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-0']);
+        check(!empty($preview['requires_confirmation']), 'sent through ЭДО with the operator and the number passes the check without a file');
         check(row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
         $session = Yii::$app->session;
         ini_set('session.use_cookies', '0');
@@ -265,18 +268,21 @@ try {
         // «Подпись обеих сторон только с подтверждением»: the dry run and the real call say the text of the interface.
         foreach ([false, true] as $confirm) {
             $message = refused('cms_contract_action', ['id' => $id, 'action' => 'signed_party', 'confirm' => $confirm], 'The second signature without a confirmation'.($confirm ? '' : ' (dry run)'));
-            check(mb_strpos($message, CmsContract::SIGN_PROOF_ERROR) !== false, 'with the text of the interface');
+            check(mb_strpos($message, CmsContract::SIGN_PROOF_WINDOW_ERROR) !== false, 'with the short text of the window');
         }
+        $message = refused('cms_contract_action', ['id' => $id, 'action' => 'signed_party', 'edo_external_id' => 'DOC-'.$id, 'confirm' => true], 'The second signature confirmed by ЭДО without the operator');
+        check(mb_strpos($message, CmsContract::SIGN_PROOF_EDO_ERROR) !== false, 'with the text of the interface');
         check(row($id)['signed_party_at'] === null && row($id)['status'] === CmsContract::STATUS_DRAFT, 'and the contract stays a draft signed by us');
 
-        // A sending through ЭДО with the number of the document is a confirmation.
-        run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-'.$id, 'confirm' => true]);
-        $preview = run('cms_contract_action', ['id' => $id, 'action' => 'signed_party']);
-        check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'вторая подпись') !== false && row($id)['signed_party_at'] === null, 'The dry run of the second signature tells the contract becomes active');
-        $both = run('cms_contract_action', ['id' => $id, 'action' => 'signed_party', 'confirm' => true]);
+        // The ЭДО document named in the signature itself is the confirmation: the sending is recorded with the signature.
+        $edoProof = ['id' => $id, 'action' => 'signed_party', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-'.$id];
+        $preview = run('cms_contract_action', $edoProof);
+        check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'вторая подпись') !== false && mb_strpos($preview['message'], 'отправка через ЭДО') !== false
+            && row($id)['signed_party_at'] === null && count(run('cms_contract_get', ['id' => $id])['sends']) === 1, 'The dry run of the second signature tells the contract becomes active and the ЭДО sending is recorded; nothing is written');
+        $both = run('cms_contract_action', $edoProof + ['confirm' => true]);
         check($both['sign_state'] === CmsContract::SIGN_BOTH && row($id)['status'] === CmsContract::STATUS_ACTIVE && $both['state'] === CmsContract::STATE_ACTIVE && $both['has_sign_proof'] === true,
             'signed_party with a confirmation: signed by both, active');
-        check(count($both['sends']) === 2, 'Both sendings are in the history');
+        check(count($both['sends']) === 2 && in_array('edo', array_column($both['sends'], 'method'), true), 'Both sendings are in the history: the mail one and the ЭДО one of the signature');
 
         // A child document.
         $child = run('cms_contract_create', ['parent_id' => $id, 'child_kind' => 'appendix', 'number' => '1', 'cms_company_id' => 0]);

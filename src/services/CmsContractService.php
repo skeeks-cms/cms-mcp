@@ -256,6 +256,11 @@ class CmsContractService extends AbstractCmsService
         if (array_key_exists('cms_storage_file_id', $a)) {
             $input['storage_file_id'] = (int)$a['cms_storage_file_id'] ?: null;
         }
+        // «Чем подтверждается» of the second signature: the API attaches no file, so a named ЭДО document is the choice.
+        if (in_array($name, ['signed_our', 'signed_party'], true) && trim((string)($a['edo_external_id'] ?? '')) !== ''
+            && defined(ContractActionForm::class.'::PROOF_EDO')) {
+            $input['proof'] = ContractActionForm::PROOF_EDO;
+        }
         foreach (['date', 'ends_at'] as $attribute) {
             if (array_key_exists($attribute, $a) && $a[$attribute] !== null && $a[$attribute] !== '') {
                 $input[$attribute] = $this->day($a[$attribute], $attribute);
@@ -298,6 +303,10 @@ class CmsContractService extends AbstractCmsService
                 $text = $what.': будет отмечена подпись '.($name === 'signed_our' ? 'нашей стороны' : 'контрагента').' '.$date.'.';
                 if ($form->isSecondSignature() && $model->status === CmsContract::STATUS_DRAFT) {
                     $text .= ' Это вторая подпись: документ станет действующим'.($model->start_at ? '.' : ' с '.$date.'.');
+                }
+                if (method_exists($form, 'proofByEdo') && $form->proofByEdo()) {
+                    $text .= ' Подтверждение — документ в ЭДО ('.trim($form->edo_operator.' № '.$form->edo_external_id)
+                        .'): вместе с подписью будет записана отправка через ЭДО '.$date.'.';
                 }
 
                 return $text.($model->snapshot_at ? '' : ' Реквизиты сторон будут зафиксированы.');
