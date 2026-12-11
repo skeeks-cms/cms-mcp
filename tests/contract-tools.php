@@ -671,6 +671,14 @@ try {
             check(ids($page) === [(int)$linkLog->id, (int)$termLog->id] && (mb_strpos(text($page), '"other_contract_id"') !== false) === $seesAll
                 && (mb_strpos(text($page), '"addendum_id"') !== false) === $seesAll, "[$level] the same in cms_log_list");
             if ($level !== 'none') {
+                // Д1-14: the history of the client reads the same feed — by the rule of the card.
+                $history = text(run('cms_crm_history_get', ['record_type' => 'company', 'record_id' => (int)$A->id, 'limit' => 100]));
+                check((mb_strpos($history, $secret) !== false) === $seesAll && (mb_strpos($history, $note) !== false) === $seesAll,
+                    "[$level] cms_crm_history_get: the mark of the hidden contract and the comment of the client are ".($seesAll ? 'given' : 'not given'));
+                actAs($admin);
+                $proof = text(run('cms_crm_history_get', ['record_type' => 'company', 'record_id' => (int)$A->id, 'limit' => 100]));
+                check(mb_strpos($proof, $secret) !== false && mb_strpos($proof, $note) !== false, "[$level] cms_crm_history_get: the administrator gets both (the check is not empty)");
+                actAs($worker);
                 $timeline = text(run('cms_company_timeline_get', ['id' => (int)$A->id, 'limit' => 100]));
                 check((mb_strpos($timeline, $secret) !== false) === $seesAll && (mb_strpos($timeline, '"other_contract_id"') !== false) === $seesAll
                     && (mb_strpos($timeline, '"addendum_id"') !== false) === $seesAll && (mb_strpos($timeline, (string)$foreign->number) !== false) === $seesAll,

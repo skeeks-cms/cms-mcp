@@ -433,6 +433,9 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Step Д1-14: `cms_crm_history_get` (`crm/FeedHistorySource`) reads the feed by the rule of the card —
+  `crm\CrmAccess::feedReadCondition()`: a limited feed of the client and the marks of contracts only for
+  contracts the employee sees; without that method (an older skeeks/cms) only an administrator gets entries.
 - Step Д1-13: nothing changed here — `recordData()` still gives `document_data` through
   cms-shop's `BillContracts::documentDataFor()`, which now asks the access of the contracts stored
   as the sources of the basis (`document_data.basis_source`); that service key is dropped by

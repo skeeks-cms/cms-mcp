@@ -77,6 +77,18 @@ class FeedHistorySource implements HistorySourceInterface
         }
         $query = CmsLog::find()->andWhere([$t.'.log_type' => $logTypes ?: '']);
         $query->andWhere(count($owners) > 1 ? $owners : '0=1');
+        // The rule of the card feed (Д1-14): a limited feed of the client («Свои сделки») and the entries other
+        // records write there (the marks of contracts, proposals) only for records the employee sees —
+        // crm\CrmAccess::feedReadCondition(). Without it (an older skeeks/cms) only an administrator reads the feed.
+        $access = class_exists(\skeeks\cms\crm\CrmAccess::class) ? \skeeks\cms\crm\CrmAccess::instance() : null;
+        if ($access && method_exists($access, 'feedReadCondition')) {
+            $limit = $access->feedReadCondition(\Yii::$app->user->identity, $context->record ? $context->record->model : null, $t);
+        } else {
+            $limit = \Yii::$app->user->can(\skeeks\cms\rbac\CmsManager::PERMISSION_ROLE_ADMIN_ACCESS) ? null : ['and', '0=1'];
+        }
+        if ($limit !== null) {
+            $query->andWhere($limit);
+        }
         [$from, $to] = $context->period();
         if ($from) {
             $query->andWhere(['>=', $t.'.created_at', $from]);
