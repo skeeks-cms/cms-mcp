@@ -433,6 +433,11 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- `edo_operator` takes a code of the common list (`skeeks\cms\edo\EdoOperators`: `diadoc`, `sbis`,
+  `astral`, `taxcom`, `1c-edo`) or a free text: a usual spelling is matched to its code, another
+  operator is kept by its name, the bare word `other` is no operator. A sending in an answer has
+  `edo_operator` (the stored value), `edo_operator_code` and `edo_operator_name`. The API never
+  gets a default operator — only the windows of the card do.
 - Requisites: `cms_contract_create` without `contractor_id` takes the only requisites of the side
   (several — the model asks to choose), `our_contractor_id` the default ones. `sent`,
   `signed_our` and `signed_party` are refused for a contract without the requisites of both sides

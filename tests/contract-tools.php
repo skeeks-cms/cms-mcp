@@ -266,6 +266,18 @@ try {
         $plain = run('cms_contract_action', ['id' => $oneStep, 'confirm' => true] + $edoSend);
         check($plain['sign_state'] === CmsContract::SIGN_NONE && row($oneStep)['signed_our_at'] === null && (int)row($oneStep)['sent_at'] === $today,
             'sent through ЭДО without sign_our marks only the sending (the default is off)');
+        // The operator (step Д1-9): a free text is matched to the common list, a code is taken as it is; the answer has both.
+        check($plain['sends'][0]['edo_operator'] === 'diadoc' && $plain['sends'][0]['edo_operator_code'] === 'diadoc' && $plain['sends'][0]['edo_operator_name'] === 'Контур.Диадок',
+            'edo_operator «Диадок» is stored as the code diadoc; the answer gives the code and the name');
+        $byCode = run('cms_contract_action', ['id' => $oneStep, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'taxcom', 'edo_external_id' => 'ONE-T', 'confirm' => true]);
+        $unknown = run('cms_contract_action', ['id' => $oneStep, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Синердокс', 'edo_external_id' => 'ONE-S', 'confirm' => true]);
+        $operators = array_column($unknown['sends'], 'edo_operator_name', 'edo_external_id');
+        $codes = array_column($unknown['sends'], 'edo_operator_code', 'edo_external_id');
+        check(($operators['ONE-T'] ?? null) === 'Такском' && ($codes['ONE-T'] ?? null) === 'taxcom' && ($operators['ONE-S'] ?? null) === 'Синердокс' && ($codes['ONE-S'] ?? null) === 'other',
+            'A code is accepted; an operator outside the list is «other» with its name');
+        $message = refused('cms_contract_action', ['id' => $oneStep, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'other', 'edo_external_id' => 'ONE-O', 'confirm' => true],
+            'The word «other» without a name is no operator');
+        check(mb_strpos($message, CmsContract::SENT_EDO_ERROR) !== false, 'with the text of the interface');
         foreach (['email', 'paper'] as $method) {
             $message = refused('cms_contract_action', ['id' => $oneStep, 'action' => 'sent', 'method' => $method, 'sign_our' => true, 'confirm' => true], 'sign_our with the method '.$method);
             check(mb_strpos($message, CmsContract::SIGN_WITH_SEND_ERROR) !== false, 'with the text of the interface');
@@ -273,12 +285,12 @@ try {
         refused('cms_contract_action', ['id' => $oneStep, 'action' => 'signed_party', 'sign_our' => true, 'confirm' => true], 'sign_our belongs to sent only');
         $preview = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-2', 'sign_our' => true] + $edoSend);
         check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'подпись нашей стороны') !== false && row($oneStep)['signed_our_at'] === null
-            && count(run('cms_contract_get', ['id' => $oneStep])['sends']) === 1, 'The dry run of sent with sign_our tells both marks and writes nothing');
+            && count(run('cms_contract_get', ['id' => $oneStep])['sends']) === 3, 'The dry run of sent with sign_our tells both marks and writes nothing');
         $signed = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-2', 'sign_our' => true, 'confirm' => true] + $edoSend);
-        check($signed['sign_state'] === CmsContract::SIGN_OUR && (int)row($oneStep)['signed_our_at'] === $today && count($signed['sends']) === 2 && $signed['files'] === []
+        check($signed['sign_state'] === CmsContract::SIGN_OUR && (int)row($oneStep)['signed_our_at'] === $today && count($signed['sends']) === 4 && $signed['files'] === []
             && $signed['state'] === CmsContract::STATE_DRAFT, 'sent with sign_our: the sending and our signature, no signed file');
         $again = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-3', 'sign_our' => true, 'confirm' => true] + $edoSend);
-        check(count($again['sends']) === 3 && $again['sign_state'] === CmsContract::SIGN_OUR, 'A contract we have signed already just gets the sending');
+        check(count($again['sends']) === 5 && $again['sign_state'] === CmsContract::SIGN_OUR, 'A contract we have signed already just gets the sending');
 
         $session = Yii::$app->session;
         ini_set('session.use_cookies', '0');

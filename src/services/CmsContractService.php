@@ -297,6 +297,12 @@ class CmsContractService extends AbstractCmsService
         return ['applied' => $name] + $this->contractData(CmsContract::findOne((int)$model->id), true);
     }
 
+    /** The name of an ЭДО operator given as a code or a free text (an older core has no list: the text itself). */
+    protected function edoOperatorName($value): string
+    {
+        return class_exists(\skeeks\cms\edo\EdoOperators::class) ? \skeeks\cms\edo\EdoOperators::name($value) : trim((string)$value);
+    }
+
     /** What the action will do — for the person who confirms it. */
     protected function actionPreview(string $name, CmsContract $model, ContractActionForm $form): string
     {
@@ -318,7 +324,7 @@ class CmsContractService extends AbstractCmsService
                     $text .= ' Это вторая подпись: документ станет действующим'.($model->start_at ? '.' : ' с '.$date.'.');
                 }
                 if (method_exists($form, 'proofByEdo') && $form->proofByEdo()) {
-                    $text .= ' Подтверждение — документ в ЭДО ('.trim($form->edo_operator.' № '.$form->edo_external_id)
+                    $text .= ' Подтверждение — документ в ЭДО ('.trim($this->edoOperatorName($form->edo_operator).' № '.$form->edo_external_id)
                         .'): вместе с подписью будет записана отправка через ЭДО '.$date.'.';
                 }
 
@@ -511,7 +517,11 @@ class CmsContractService extends AbstractCmsService
         }
 
         $data['sends'] = array_map(function (CmsContractSend $send) {
-            return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at)];
+            // The operator: the stored value (a code of the common list, or the name of another operator), its code and its name.
+            return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at)]
+                + ($send->method === CmsContractSend::METHOD_EDO && class_exists(\skeeks\cms\edo\EdoOperators::class)
+                    ? ['edo_operator_code' => \skeeks\cms\edo\EdoOperators::code($send->edo_operator), 'edo_operator_name' => \skeeks\cms\edo\EdoOperators::name($send->edo_operator)]
+                    : []);
         }, $m->sends);
 
         $data['parent'] = $m->parent_id ? ($parent ? $this->contractBrief($parent) : ['hidden' => true]) : null;

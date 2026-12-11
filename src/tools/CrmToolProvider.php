@@ -201,7 +201,7 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
                 'action' => ['type' => 'string', 'enum' => ['sent', 'signed_our', 'signed_party', 'refusal', 'terminate', 'reopen']],
                 'date' => ['type' => ['string', 'integer'], 'description' => 'День действия, «2026-12-10»; по умолчанию сегодня.'],
                 'method' => ['type' => 'string', 'enum' => ['email', 'edo', 'paper'], 'description' => 'Способ отправки для sent.'],
-                'edo_operator' => ['type' => 'string'],
+                'edo_operator' => ['type' => 'string', 'description' => 'Оператор ЭДО: код общего справочника — diadoc (Контур.Диадок), sbis (СБИС, Saby), astral (Калуга Астрал), taxcom (Такском), 1c-edo (1С-ЭДО) — или название другого оператора. Привычные названия («Диадок», «Контур», «сбис», «saby») сопоставляются с кодом сами. В ответе у отправки — edo_operator_code и edo_operator_name.'],
                 'edo_external_id' => ['type' => 'string', 'description' => 'Номер документа у оператора ЭДО.'],
                 'sign_our' => ['type' => 'boolean', 'description' => 'Только для sent с method=edo: вместе с отправкой отметить подпись нашей стороны той же датой (в ЭДО подпись ставится при отправке). По умолчанию false.'],
                 'recipient' => ['type' => 'string', 'description' => 'Кому отправлен.'],
