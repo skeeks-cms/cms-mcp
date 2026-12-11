@@ -433,6 +433,14 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Step Д1-12: `cms_log_list`, `cms_log_get` and `cms_log_stats` read the journal through
+  `CmsActivityService::journalQuery()` — `crm\CrmAccess::journalCondition()` of skeeks/cms, the
+  rule of the card feeds (skill, `references/crm-access-levels.md`); without that method (an
+  older skeeks/cms) only an administrator reads the journal. `cms_log_get` of an entry outside
+  the rule answers as for a missing id; `cms_log_comment_update` / `cms_log_comment_pin` find
+  an entry the same way, plus the employee's own comment. `logData()` gives the data of an
+  entry through `entryData()`: `other_contract_id` and `addendum_id` of a contract outside
+  `forManager()` are dropped — in `cms_company_timeline_get` too.
 - Step Д1-11: a document serialized anywhere (its own tools, `documents` of a bill, a relation
   of a service) gives the basis stored in `document_data` through cms-shop's
   `BillContracts::documentDataFor()` — without the number and the date for an employee who does

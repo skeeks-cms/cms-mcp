@@ -599,6 +599,86 @@ try {
         });
     }
 
+    // ------------------------------------------------- the journal: cms_log_list and cms_log_get (step Д1-12)
+    // An entry of the journal is given to who sees it in the feed of a card (CrmAccess::journalCondition()).
+    foreach ($expect as $level => $seesAll) {
+        $group('the journal: level '.$level, function () use ($level, $seesAll, $company, $contract, $admin, $worker) {
+            $A = $company('журнал '.$level, $level === 'none' ? null : $level);
+            $active = ['status' => CmsContract::STATUS_ACTIVE, 'start_at' => time() - 86400 * 30];
+            $foreign = $contract(['cms_company_id' => (int)$A->id, 'number' => 'ЖУРНАЛ-ЧУЖОЙ-'.mt_rand(100000, 999999), 'worker_id' => (int)$admin->id] + $active);
+            $own = $contract(['cms_company_id' => (int)$A->id, 'number' => 'ЖУРНАЛ-СВОЙ-'.mt_rand(100000, 999999), 'worker_id' => (int)$worker->id] + $active);
+            $secret = 'ЭДО-ЖУРНАЛ-'.mt_rand(100000, 999999);
+            $feed = \skeeks\cms\contract\ContractFeed::class;
+            $hiddenLog = $feed::write($foreign, $feed::TYPE_SENT, 'Отправлен через ЭДО, документ '.$secret, ['edo_external_id' => $secret, 'recipient' => 'получатель '.$secret]);
+            $ownLog = $feed::write($own, $feed::TYPE_SENT, 'Отправлен по почте');
+            $linkLog = $feed::write($own, $feed::TYPE_REPLACES, 'Заменил прежний договор', ['other_contract_id' => (int)$foreign->id]);
+            $termLog = $feed::write($own, $feed::TYPE_TERM_CHANGED, 'Срок изменён доп. соглашением: было с 01.01.2026, стало с 01.02.2026', ['addendum_id' => (int)$foreign->id]);
+            $note = 'ЗАМЕТКА-ЖУРНАЛ-'.mt_rand(100000, 999999);
+            $comment = new \skeeks\cms\models\CmsLog(['log_type' => \skeeks\cms\models\CmsLog::LOG_TYPE_COMMENT, 'comment' => $note,
+                'model_code' => $A->skeeksModelCode, 'model_id' => (int)$A->id, 'cms_company_id' => (int)$A->id]);
+            $comment->save(false);
+            $sent = ['log_type' => $feed::TYPE_SENT, 'cms_company_id' => (int)$A->id];
+            $missing = refused('cms_log_get', ['id' => 2147483647], "[$level] cms_log_get of a missing entry");
+
+            // The administrator: the same calls return the control entries — the checks below are not empty.
+            actAs($admin);
+            $all = run('cms_log_list', $sent);
+            check(ids($all) === [(int)$hiddenLog->id, (int)$ownLog->id] && mb_strpos(text($all), $secret) !== false, "[$level] the administrator gets both entries of the sending");
+            check(run('cms_log_get', ['id' => (int)$hiddenLog->id])['data']['edo_external_id'] === $secret, "[$level] and the entry of the other contract by its id");
+            check(run('cms_log_get', ['id' => (int)$linkLog->id])['data']['other_contract_id'] === (int)$foreign->id
+                && run('cms_log_get', ['id' => (int)$termLog->id])['data']['addendum_id'] === (int)$foreign->id, "[$level] and the ids of the related contracts in the data of an entry");
+            check(mb_strpos(text(run('cms_log_list', ['model_code' => $A->skeeksModelCode, 'model_id' => (int)$A->id, 'limit' => 100])), $note) !== false,
+                "[$level] and the comment of the company");
+            check((int)array_sum(array_column(run('cms_log_stats', ['group_by' => 'type', 'filters' => $sent])['items'], 'value')) === 2, "[$level] the statistics count both");
+
+            actAs($worker);
+            check(CmsContract::find()->forManager($worker)->andWhere(['id' => (int)$own->id])->exists()
+                && CmsContract::find()->forManager($worker)->andWhere(['id' => (int)$foreign->id])->exists() === $seesAll, "[$level] fixture: his contract is seen, the other one ".($seesAll ? 'too' : 'is not'));
+            $list = run('cms_log_list', $sent);
+            check(ids($list) === ($seesAll ? [(int)$hiddenLog->id, (int)$ownLog->id] : [(int)$ownLog->id]), "[$level] cms_log_list: the entries of the contracts he sees, no other");
+            check((mb_strpos(text($list), $secret) !== false) === $seesAll && (mb_strpos(text($list), (string)$foreign->number) !== false) === $seesAll,
+                "[$level] the document of ЭДО and the number of the other contract are ".($seesAll ? 'in' : 'not in').' the answer');
+            // [the filter, the comment of the client is among what the administrator gets by it]
+            foreach ([[['q' => $secret], false], [['q' => (string)$foreign->number], false], [['q' => $note], true],
+                         [['model_code' => $A->skeeksModelCode, 'model_id' => (int)$A->id, 'limit' => 100], true],
+                         [['cms_company_id' => (int)$A->id, 'limit' => 100], true]] as $n => [$filter, $withNote]) {
+                $found = text(run('cms_log_list', $filter));
+                check((mb_strpos($found, $secret) !== false) === ($seesAll && !isset($filter['q']) || $seesAll && $filter['q'] !== $note)
+                    && (mb_strpos($found, (string)$foreign->number) !== false) === ($seesAll && (!isset($filter['q']) || $filter['q'] !== $note))
+                    && (mb_strpos($found, $note) !== false) === ($seesAll && $withNote),
+                    "[$level] cms_log_list, filter ".($n + 1).': the hidden contract and the comment of the client are '.($seesAll ? 'given' : 'not given'));
+            }
+            check((int)array_sum(array_column(run('cms_log_stats', ['group_by' => 'type', 'filters' => $sent])['items'], 'value')) === ($seesAll ? 2 : 1),
+                "[$level] cms_log_stats counts what he sees");
+            check(run('cms_log_get', ['id' => (int)$ownLog->id])['id'] === (int)$ownLog->id, "[$level] cms_log_get of the entry of his contract");
+            if ($seesAll) {
+                check(run('cms_log_get', ['id' => (int)$hiddenLog->id])['id'] === (int)$hiddenLog->id, "[$level] cms_log_get of the entry of the other contract");
+                check(run('cms_log_get', ['id' => (int)$comment->id])['comment'] === $note, "[$level] cms_log_get of the comment of the client");
+            } else {
+                foreach (['the entry of a hidden contract' => $hiddenLog, 'the comment of a client he does not see whole' => $comment] as $what => $entry) {
+                    $message = refused('cms_log_get', ['id' => (int)$entry->id], "[$level] cms_log_get of $what");
+                    check(str_replace((string)$entry->id, '2147483647', $message) === $missing && mb_strpos($message, $secret) === false,
+                        "[$level] $what: the same answer as for a missing one");
+                    refused('cms_log_comment_pin', ['id' => (int)$entry->id, 'is_pinned' => true], "[$level] cms_log_comment_pin of $what");
+                }
+            }
+            // The ids of the related contracts in the data of an entry (the review, п. 8).
+            $link = run('cms_log_get', ['id' => (int)$linkLog->id]);
+            $term = run('cms_log_get', ['id' => (int)$termLog->id]);
+            check(array_key_exists('other_contract_id', $link['data']) === $seesAll && array_key_exists('addendum_id', $term['data']) === $seesAll
+                && $link['data']['id'] === (int)$own->id, "[$level] the related contract in the data of an entry is ".($seesAll ? 'named by its id' : 'not named'));
+            $page = run('cms_log_list', ['log_type' => [$feed::TYPE_REPLACES, $feed::TYPE_TERM_CHANGED], 'cms_company_id' => (int)$A->id]);
+            check(ids($page) === [(int)$linkLog->id, (int)$termLog->id] && (mb_strpos(text($page), '"other_contract_id"') !== false) === $seesAll
+                && (mb_strpos(text($page), '"addendum_id"') !== false) === $seesAll, "[$level] the same in cms_log_list");
+            if ($level !== 'none') {
+                $timeline = text(run('cms_company_timeline_get', ['id' => (int)$A->id, 'limit' => 100]));
+                check((mb_strpos($timeline, $secret) !== false) === $seesAll && (mb_strpos($timeline, '"other_contract_id"') !== false) === $seesAll
+                    && (mb_strpos($timeline, '"addendum_id"') !== false) === $seesAll && (mb_strpos($timeline, (string)$foreign->number) !== false) === $seesAll,
+                    "[$level] cms_company_timeline_get: the hidden contract is ".($seesAll ? 'given' : 'neither given nor named by its id'));
+            }
+        });
+    }
+
     // ------------------------------------------------------------ the contract of a service
     $group('the contract of a service', function () use ($company, $contract, $service, $admin, $worker) {
         $A = $company('услуги', CrmAccess::LEVEL_EDIT);
