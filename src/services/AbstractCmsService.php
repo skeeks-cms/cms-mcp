@@ -43,6 +43,14 @@ abstract class AbstractCmsService extends Component
         if ($model instanceof \skeeks\cms\shop\models\ShopBill) {
             unset($data['contract_basis']);
         }
+        // The basis stored in a document names a contract too (document_data.upd.base_document_number, the list
+        // base_documents, waybill.base_document): given by the rule of the bill — not named to an employee who does
+        // not see the contract — wherever a document is serialized (its own tools, a relation of a bill or a service).
+        if ($model instanceof \skeeks\cms\shop\models\ShopDocument && array_key_exists('document_data', $data)
+            && method_exists('\skeeks\cms\shop\contract\BillContracts', 'documentDataFor')) {
+            [$data['document_data'], $hidden] = \skeeks\cms\shop\contract\BillContracts::documentDataFor($model, $data['document_data'], \Yii::$app->user->identity);
+            $data['contract_basis_hidden'] = $hidden;
+        }
         if ($model instanceof \skeeks\cms\models\CmsDeal && array_key_exists('cms_contract_id', $data)) {
             // The contract of a service (skeeks/cms Д1-2) is named only to an employee who sees it; otherwise
             // only «указан» — wherever a service is serialized (its own tools, relations of other records).

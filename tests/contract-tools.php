@@ -118,7 +118,7 @@ $contract = function (array $attributes) use ($type, $admin) {
         throw new RuntimeException('contract fixture: '.text($model->errors));
     }
     $model->status = $status;
-    $model->allowTransition()->save(false);
+    $model->allowTransition(\skeeks\cms\contract\ContractService::instance())->save(false);
     return CmsContract::findOne((int)$model->id);
 };
 $service = function (CmsCompany $owner, CmsUser $author, string $name) use ($dealTypeId) {
@@ -429,6 +429,22 @@ try {
         check($restored['state'] === CmsContract::STATE_ACTIVE && $restored['replaced_end_date'] === null, 'unreplace: the old contract acts by its own term again');
         check(in_array('refusal', $restored['allowed_actions'], true) && in_array('terminate', $restored['allowed_actions'], true), 'and refusal and terminate are allowed again');
 
+        // Step Д1-11 (В5): through ЭДО the operator is required also when the contract has a file to send.
+        $withFile = (int)run('cms_contract_create', $rFields + ['number' => $number.'-ОП'])['id'];
+        $itsFile = (int)CmsContract::findOne($withFile)->attachFiles([$project('oper.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
+        foreach ([[], ['cms_storage_file_id' => $itsFile], ['sign_our' => true]] as $more) {
+            foreach ([false, true] as $confirm) {
+                $message = refused('cms_contract_action', ['id' => $withFile, 'action' => 'sent', 'method' => 'edo', 'confirm' => $confirm] + $more, 'sent through ЭДО without the operator, with a file');
+                check(mb_strpos($message, CmsContract::SENT_EDO_ERROR) !== false, 'with the text of the interface');
+            }
+        }
+        check(!CmsContractSend::find()->andWhere(['cms_contract_id' => $withFile])->exists(), 'and no sending is written');
+        // (Б3) A role of a file never comes through the API either.
+        refused('cms_contract_update', ['id' => $withFile, 'file_roles' => [$itsFile => 'scan']], 'file_roles in an update');
+        refused('cms_contract_update', ['id' => $withFile, 'attributes' => ['newFilesRole' => 'scan', 'fileRoles' => [$itsFile => 'signed_both']]], 'newFilesRole and fileRoles in attributes');
+        check(CmsContract::findOne($withFile)->roleFileIds(\skeeks\cms\models\CmsContractFile::ROLE_DRAFT) === [$itsFile] && !CmsContract::findOne($withFile)->hasSignProof(),
+            'The file stays the text of the contract');
+
         // Step Д1-10, the addition: the number of the ЭДО document is optional, the operator is what confirms.
         $bareId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-БН'])['id'];
         $bareSent = run('cms_contract_action', ['id' => $bareId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'confirm' => true]);
@@ -459,6 +475,10 @@ try {
         $again = run('cms_contract_action', ['id' => $newId, 'action' => 'signed_party', 'edo_operator' => 'diadoc', 'edo_external_id' => 'R-NEW-2', 'confirm' => true]);
         check($again['state'] === CmsContract::STATE_ACTIVE && $again['has_sign_proof'] === true
             && run('cms_contract_get', ['id' => $oldId])['state'] === CmsContract::STATE_REPLACED, 'A new ЭДО document confirms; the old contract is replaced again');
+        // Step Д1-11 (В1): the start of an acting replacer is not moved through the API either.
+        $message = refused('cms_contract_update', ['id' => $newId, 'start_at' => $dayText($today + 10 * CmsContract::DAY)], 'The start of an acting contract that has replaced another one');
+        check(mb_strpos($message, 'дату начала изменить нельзя') !== false && mb_strpos($message, $number.'-С') === false && (int)row($newId)['start_at'] === $today,
+            'with the text of the interface; the old contract is not named, the start stays');
     });
 
     // ----------------------------------------------------------------- access by levels

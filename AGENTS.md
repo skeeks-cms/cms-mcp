@@ -433,6 +433,13 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Step Д1-11: a document serialized anywhere (its own tools, `documents` of a bill, a relation
+  of a service) gives the basis stored in `document_data` through cms-shop's
+  `BillContracts::documentDataFor()` — without the number and the date for an employee who does
+  not see a contract of the document, with `contract_basis_hidden=true`; an update by such an
+  employee does not erase the stored basis (`ShopDocumentService::keepHiddenBasis()`). `sent`
+  through ЭДО needs `edo_operator` also when the contract has a file. Roles of files are never
+  taken from arguments. `cms_contract_list` reads the related contracts of the page in one query.
 - Step Д1-10: the state `replaced` («Заменён») in `state` of the answers and of the list filter —
   the schema enum follows `CmsContract::states()`; `replaced_end_date` is the last day because of
   the replacement, the replacer is in `replaced_by` only when the employee sees it. The action

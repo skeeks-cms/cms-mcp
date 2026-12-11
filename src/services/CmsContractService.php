@@ -166,9 +166,44 @@ class CmsContractService extends AbstractCmsService
         $sort = $this->oneOf('sort_by', $f['sort_by'] ?? 'id', ['id', 'created_at', 'contract_date', 'start_at', 'end_at', 'number']);
         $query->orderBy([$t.'.'.$sort => ($f['sort_direction'] ?? 'desc') === 'asc' ? SORT_ASC : SORT_DESC, $t.'.id' => SORT_DESC]);
 
-        return $this->page($query->with(['contractType', 'company', 'user', 'worker']), $a, function (CmsContract $model) {
-            return $this->contractData($model, false);
-        });
+        // The related contracts of the page (the parent of a child document, the replaced contract) the employee
+        // sees — in one query for the whole page, not one or two per row.
+        $limit = max(1, min(100, (int)($a['limit'] ?? 50)));
+        $offset = max(0, (int)($a['offset'] ?? 0));
+        $relatedIds = [];
+        foreach ((clone $query)->select([$t.'.parent_id', $t.'.replaces_contract_id'])->limit($limit)->offset($offset)->asArray()->all() as $row) {
+            foreach (['parent_id', 'replaces_contract_id'] as $attribute) {
+                if ($row[$attribute]) {
+                    $relatedIds[(int)$row[$attribute]] = (int)$row[$attribute];
+                }
+            }
+        }
+        $this->relatedVisible = $relatedIds
+            ? CmsContract::find()->forManager(\Yii::$app->user->identity)->andWhere([$t.'.id' => array_values($relatedIds)])->indexBy('id')->all() : [];
+        try {
+            return $this->page($query->with(['contractType', 'company', 'user', 'worker']), $a, function (CmsContract $model) {
+                return $this->contractData($model, false);
+            });
+        } finally {
+            $this->relatedVisible = null;
+        }
+    }
+
+    /** @var CmsContract[]|null id => the related contracts of a list page the employee sees; null — not a list */
+    protected $relatedVisible;
+
+    /** The related contract when the employee sees it: from the page map of a list, otherwise by its own query. */
+    protected function visibleRelated(CmsContract $m, string $attribute, $viewer): ?CmsContract
+    {
+        $id = (int)$m->{$attribute};
+        if (!$id) {
+            return null;
+        }
+        if ($this->relatedVisible !== null) {
+            return $this->relatedVisible[$id] ?? null;
+        }
+
+        return $attribute === 'parent_id' ? $m->visibleParent($viewer) : $m->visibleReplaces($viewer);
     }
 
     public function contractGet(array $a): array
@@ -479,8 +514,8 @@ class CmsContractService extends AbstractCmsService
         // A related contract the employee does not see: only that it exists — no id, no number.
         $data['is_child'] = (bool)$m->parent_id;
         $viewer = \Yii::$app->user->identity;
-        $parent = $m->parent_id ? $m->visibleParent($viewer) : null;
-        $replaces = $m->replaces_contract_id ? $m->visibleReplaces($viewer) : null;
+        $parent = $this->visibleRelated($m, 'parent_id', $viewer);
+        $replaces = $this->visibleRelated($m, 'replaces_contract_id', $viewer);
         $data['parent_hidden'] = $m->parent_id && !$parent;
         $data['replaces_hidden'] = $m->replaces_contract_id && !$replaces;
         if ($data['parent_hidden']) {
