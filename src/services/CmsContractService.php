@@ -48,7 +48,7 @@ class CmsContractService extends AbstractCmsService
             'refusal' => ContractService::ACTION_REFUSE,
             'terminate' => ContractService::ACTION_TERMINATE,
             'reopen' => ContractService::ACTION_REOPEN,
-        ];
+        ] + (defined(ContractService::class.'::ACTION_UNREPLACE') ? ['unreplace' => ContractService::ACTION_UNREPLACE] : []);
     }
 
     /** The package code may be installed before the migration of the contracts. */
@@ -338,7 +338,15 @@ class CmsContractService extends AbstractCmsService
                 return $what.': будет расторгнут '.$date.'.'.($drafts ? ' Черновиков приложений и соглашений будет закрыто: '.$drafts.'.' : '')
                     .' Вернуть договор в работу после этого может только администратор.';
             case 'reopen':
-                return $what.': вернётся в черновик, отметки подписей, отказа и расторжения и зафиксированные реквизиты будут сняты; история отправок останется.';
+                return $what.': вернётся в черновик, отметки подписей, отказа и расторжения и зафиксированные реквизиты будут сняты; история отправок останется.'
+                    .' Если после этого изменить сторону или реквизиты, прежние подписанные экземпляры и отправки подпись подтверждать перестанут.'
+                    .($model->replaces_contract_id && !$model->parent_id
+                        ? ' Договор, который он заменил, сам не восстановится: его замена отменяется отдельно (unreplace).' : '');
+            case 'unreplace':
+                $last = method_exists($model, 'getOwnLastDay') ? $model->getOwnLastDay() : null;
+
+                return $what.': отметка о замене другим договором будет снята, договор снова действует по своему сроку — '
+                    .($last ? 'по '.CmsContract::formatDay($last) : 'бессрочно').'.';
         }
 
         return $what;
@@ -480,6 +488,11 @@ class CmsContractService extends AbstractCmsService
         }
         $data['sign_state_name'] = (string)(CmsContract::signStates()[$m->signState] ?? $m->signState);
         $data['last_day'] = $this->dayText($m->getLastDay());
+        // Replaced by another contract: the last day because of it (the day before the new one starts). The new
+        // contract itself is in replaced_by — only when the employee sees it.
+        if (method_exists($m, 'getReplacedLastDay')) {
+            $data['replaced_end_date'] = $this->dayText($m->getReplacedLastDay());
+        }
         // The day fields once more as «2026-12-10» in the zone of the date fields.
         foreach (['start_at' => 'start_date', 'end_at' => 'end_date', 'sent_at' => 'sent_date', 'signed_our_at' => 'signed_our_date', 'signed_party_at' => 'signed_party_date',
                      'refusal_at' => 'refusal_date', 'ends_at_planned' => 'ends_planned_date', 'terminated_at' => 'terminated_date'] as $attribute => $key) {
@@ -507,6 +520,8 @@ class CmsContractService extends AbstractCmsService
                 'cms_storage_file_id' => (int)$stored->id,
                 'role' => (string)$file->role,
                 'role_name' => CmsContractFile::roleName($file->role),
+                // A copy signed before the sides were changed: kept, confirms nothing.
+                'stale' => (bool)$file->isStale,
                 'name' => (string)($stored->original_name ?: $stored->fileName),
                 'size' => (int)$stored->size,
                 'mime_type' => (string)$stored->mime_type,
@@ -518,7 +533,9 @@ class CmsContractService extends AbstractCmsService
 
         $data['sends'] = array_map(function (CmsContractSend $send) {
             // The operator: the stored value (a code of the common list, or the name of another operator), its code and its name.
-            return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at)]
+            return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at),
+                    // Made before the sides were changed: stays in the history, confirms nothing.
+                    'stale' => (bool)$send->isStale]
                 + ($send->method === CmsContractSend::METHOD_EDO && class_exists(\skeeks\cms\edo\EdoOperators::class)
                     ? ['edo_operator_code' => \skeeks\cms\edo\EdoOperators::code($send->edo_operator), 'edo_operator_name' => \skeeks\cms\edo\EdoOperators::name($send->edo_operator)]
                     : []);

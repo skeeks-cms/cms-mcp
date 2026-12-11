@@ -433,6 +433,16 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Step Д1-10: the state `replaced` («Заменён») in `state` of the answers and of the list filter —
+  the schema enum follows `CmsContract::states()`; `replaced_end_date` is the last day because of
+  the replacement, the replacer is in `replaced_by` only when the employee sees it. The action
+  `unreplace` («Отменить замену») is in `CmsContractService::actions()` when the core has it and is
+  refused while the replacer acts; the dry run of `reopen` warns that the replaced contract is not
+  restored and that a change of the sides takes the confirmations away. `stale=true` of a file
+  or a sending: made before the sides were changed, kept, not counted by `has_sign_proof`.
+  A bill (`shop_bill_get`; a list does not compute it) gives `contract_basis` — `text` (the contracts the
+  employee sees), `contracts`, `hidden`, `recorded`, `recorded_at` — from cms-shop's
+  `BillContracts::cardBasis()`; the raw column `shop_bill.contract_basis` is never returned.
 - `edo_operator` takes a code of the common list (`skeeks\cms\edo\EdoOperators`: `diadoc`, `sbis`,
   `astral`, `taxcom`, `1c-edo`) or a free text: a usual spelling is matched to its code, another
   operator is kept by its name, the bare word `other` is no operator. A sending in an answer has

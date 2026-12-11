@@ -138,7 +138,15 @@ companies and client persons, through the employee's `forManager()` scope:
   `1c-edo`) or the name of another operator; usual spellings are matched to a code, the answer
   gives `edo_operator_code` and `edo_operator_name`. `sign_our=true` with a sending through ЭДО marks our signature too (off by
   default). A second signature may name the ЭДО document itself (`edo_operator`,
-  `edo_external_id`): the sending through ЭДО is recorded with it.
+  `edo_external_id`): the sending through ЭДО is recorded with it. `unreplace` takes the mark
+  «заменён» away from a contract whose replacer was returned to work or no longer points at it.
+
+A contract replaced by another one has the state `replaced` from the day the new one starts
+(`replaced_end_date` is its last day); until the new contract becomes active the old one acts as
+before. A contract in a refusal acts until its last day inclusive. `stale=true` of a file or a
+sending means it was made before the sides of the contract were changed: it is kept and does not
+confirm the signatures. `shop_bill_get` returns `contract_basis`: the basis «Договор №… от …» written
+into the bill when it was issued (`recorded`), as the employee may see it (`text`, `hidden`).
 
 Files are read only, there is no delete, and automatic prolongation stays with the system.
 `cms_deal_*` read and write `cms_contract_id` — the contract a service is provided under;

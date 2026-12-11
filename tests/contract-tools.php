@@ -159,7 +159,8 @@ try {
         sort($expected);
         check($contractTools === $expected, 'No other cms_contract_* tools (no delete, no prolongation): '.implode(', ', $contractTools));
         $actions = $tools['cms_contract_action']->getInputSchema()['properties']['action']['enum'];
-        check($actions === ['sent', 'signed_our', 'signed_party', 'refusal', 'terminate', 'reopen'], 'The actions are the buttons of the card only');
+        check($actions === ['sent', 'signed_our', 'signed_party', 'refusal', 'terminate', 'reopen', 'unreplace'], 'The actions are the buttons of the card only');
+        check($actions === array_keys(\skeeks\cms\mcp\services\CmsContractService::actions()), 'and the schema lists the actions of the service');
         check($tools['cms_contract_action']->getInputSchema()['required'] === ['id', 'action'], 'The action needs id and action');
         $list = $tools['cms_contract_list']->getInputSchema()['properties'];
         foreach (['cms_company_id', 'cms_user_id', 'cms_contract_type_id', 'state', 'sign_state', 'control', 'end_from', 'end_to', 'parent_id', 'available_for_deal_id'] as $filter) {
@@ -377,6 +378,61 @@ try {
         check(mb_strpos($message, 'Расторгнутый договор не редактируется') !== false, 'with the text of ContractService');
         $reopened = run('cms_contract_action', ['id' => $id, 'action' => 'reopen', 'confirm' => true]);
         check($reopened['state'] === CmsContract::STATE_DRAFT && $reopened['sign_state'] === CmsContract::SIGN_NONE && count($reopened['sends']) === 2, 'reopen (the administrator): a draft again, the sendings stay');
+
+        // Step Д1-10. A replacement: the new contract becomes active — the old one ends the day before its start.
+        $R = $company('замена через API', null);
+        $rParty = $partyContractor($R);
+        $signedByEdo = static function (array $create, string $document) use ($dayText, $today): int {
+            $made = run('cms_contract_create', $create);
+            run('cms_contract_action', ['id' => (int)$made['id'], 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'edo_external_id' => $document,
+                'sign_our' => true, 'date' => $dayText($today), 'confirm' => true]);
+            run('cms_contract_action', ['id' => (int)$made['id'], 'action' => 'signed_party', 'date' => $dayText($today), 'confirm' => true]);
+
+            return (int)$made['id'];
+        };
+        $rFields = ['cms_company_id' => (int)$R->id, 'cms_contract_type_id' => (int)$type->id, 'contractor_id' => (int)$rParty->id];
+        $oldId = $signedByEdo($rFields + ['number' => $number.'-С', 'start_at' => $dayText($today - 30 * CmsContract::DAY)], 'R-OLD');
+        $draftNew = run('cms_contract_create', $rFields + ['number' => $number.'-Н', 'replaces_contract_id' => $oldId, 'start_at' => $dayText($today)]);
+        $newId = (int)$draftNew['id'];
+        $old = run('cms_contract_get', ['id' => $oldId]);
+        check($old['state'] === CmsContract::STATE_ACTIVE && $old['replaced_end_date'] === null && count($old['replaced_by']) === 1,
+            'A replacing contract that is a draft changes nothing: the old one acts');
+        run('cms_contract_action', ['id' => $newId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'edo_external_id' => 'R-NEW', 'sign_our' => true, 'confirm' => true]);
+        check(run('cms_contract_get', ['id' => $oldId])['replaced_end_date'] === null, 'sent and signed by us only: the old one still acts');
+        $activated = run('cms_contract_action', ['id' => $newId, 'action' => 'signed_party', 'confirm' => true]);
+        $old = run('cms_contract_get', ['id' => $oldId]);
+        check($activated['state'] === CmsContract::STATE_ACTIVE && $old['state'] === CmsContract::STATE_REPLACED && $old['state_name'] === 'Заменён'
+            && $old['replaced_end_date'] === $dayText(CmsContract::dayBefore($today)) && $old['last_day'] === $old['replaced_end_date'] && (int)$old['replaced_by'][0]['id'] === $newId,
+            'The new contract is signed: the old one is «Заменён» from the start of the new one');
+        check(ids(run('cms_contract_list', ['cms_company_id' => (int)$R->id, 'state' => 'replaced'])) === [$oldId]
+            && ids(run('cms_contract_list', ['cms_company_id' => (int)$R->id, 'state' => 'active'])) === [$newId], 'The list filter knows the state «replaced»');
+        check(!in_array('unreplace', $old['allowed_actions'], true), 'unreplace is not offered while the replacer acts');
+        $message = refused('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace', 'confirm' => true], 'unreplace while the replacer acts');
+        check(mb_strpos($message, $number.'-Н') === false, 'and the refusal does not name the replacer');
+        $preview = run('cms_contract_action', ['id' => $newId, 'action' => 'reopen']);
+        check(mb_strpos($preview['message'], 'unreplace') !== false && mb_strpos($preview['message'], 'подтверждать перестанут') !== false,
+            'The dry run of reopen tells about the replaced contract and about the confirmations');
+        run('cms_contract_action', ['id' => $newId, 'action' => 'reopen', 'confirm' => true]);
+        $old = run('cms_contract_get', ['id' => $oldId]);
+        check($old['state'] === CmsContract::STATE_REPLACED && in_array('unreplace', $old['allowed_actions'], true), 'reopen of the new one does not restore the old one; unreplace is allowed now');
+        $preview = run('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace']);
+        check(!empty($preview['requires_confirmation']) && row($oldId)['replaced_end_at'] !== null, 'The dry run of unreplace writes nothing');
+        $restored = run('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace', 'confirm' => true]);
+        check($restored['state'] === CmsContract::STATE_ACTIVE && $restored['replaced_end_date'] === null, 'unreplace: the old contract acts by its own term again');
+
+        // The sides of the reopened contract are changed: the earlier ЭДО document no longer confirms.
+        $kept = run('cms_contract_get', ['id' => $newId]);
+        check($kept['has_sign_proof'] === true && $kept['sends'][0]['stale'] === false, 'After reopen the confirmation still stands');
+        $rParty2 = $partyContractor($R);
+        $changed = run('cms_contract_update', ['id' => $newId, 'contractor_id' => (int)$rParty2->id]);
+        check($changed['has_sign_proof'] === false && $changed['sends'][0]['stale'] === true && $changed['sent_date'] === null,
+            'A change of the requisites of the side: the sending is marked stale and confirms nothing');
+        run('cms_contract_action', ['id' => $newId, 'action' => 'signed_our', 'confirm' => true]);
+        $message = refused('cms_contract_action', ['id' => $newId, 'action' => 'signed_party', 'confirm' => true], 'The second signature with the old ЭДО document only');
+        check(mb_strpos($message, CmsContract::SIGN_PROOF_WINDOW_ERROR) !== false, 'with the text of the window');
+        $again = run('cms_contract_action', ['id' => $newId, 'action' => 'signed_party', 'edo_operator' => 'diadoc', 'edo_external_id' => 'R-NEW-2', 'confirm' => true]);
+        check($again['state'] === CmsContract::STATE_ACTIVE && $again['has_sign_proof'] === true
+            && run('cms_contract_get', ['id' => $oldId])['state'] === CmsContract::STATE_REPLACED, 'A new ЭДО document confirms; the old contract is replaced again');
     });
 
     // ----------------------------------------------------------------- access by levels

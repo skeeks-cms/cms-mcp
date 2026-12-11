@@ -38,6 +38,11 @@ abstract class AbstractCmsService extends Component
         foreach ($this->secretAttributes as $attribute) {
             unset($data[$attribute]);
         }
+        // The basis written into a bill names contracts the employee may not see: never a raw attribute
+        // (cms-shop hides it in fields() too); shop_bill_get gives it as the card does.
+        if ($model instanceof \skeeks\cms\shop\models\ShopBill) {
+            unset($data['contract_basis']);
+        }
         if ($model instanceof \skeeks\cms\models\CmsDeal && array_key_exists('cms_contract_id', $data)) {
             // The contract of a service (skeeks/cms Д1-2) is named only to an employee who sees it; otherwise
             // only «указан» — wherever a service is serialized (its own tools, relations of other records).
