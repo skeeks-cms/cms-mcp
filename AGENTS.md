@@ -433,6 +433,11 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Requisites: `cms_contract_create` without `contractor_id` takes the only requisites of the side
+  (several — the model asks to choose), `our_contractor_id` the default ones. `sent`,
+  `signed_our` and `signed_party` are refused for a contract without the requisites of both sides
+  (`CmsContract::REQUISITES_PARTY_ERROR` / `REQUISITES_OUR_ERROR`), in the dry run too. After the
+  first sending a filled contractor is neither changed nor emptied; an empty one can be filled.
 - `sent` with `method=edo` takes the optional `sign_our` (false by default): our signature of the
   same day is marked with the sending, in one transaction, without a signed file. With another
   method or another action it is refused (`CmsContract::SIGN_WITH_SEND_ERROR`); a contract we

@@ -245,6 +245,21 @@ try {
         $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-0']);
         check(!empty($preview['requires_confirmation']), 'sent through ЭДО with the operator and the number passes the check without a file');
         check(row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
+        // The requisites of the sides (step Д1-8): the only ones are put by the model, without them nothing is sent or signed.
+        $auto = run('cms_contract_create', ['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id, 'number' => $number.'-АВТО']);
+        check((int)row((int)$auto['id'])['contractor_id'] === (int)$party->id && (int)row((int)$auto['id'])['our_contractor_id'] > 0, 'create without contractor_id takes the only requisites of the side and our default ones');
+        $bareCompany = $company('без реквизитов', null);
+        $bare = (int)run('cms_contract_create', ['cms_company_id' => (int)$bareCompany->id, 'cms_contract_type_id' => (int)$type->id, 'number' => $number.'-БЕЗ'])['id'];
+        check(row($bare)['contractor_id'] === null && row($bare)['status'] === CmsContract::STATUS_DRAFT, 'A side without requisites: the draft is created');
+        foreach ([['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'B-1'], ['action' => 'signed_our'], ['action' => 'signed_party']] as $mark) {
+            foreach ([false, true] as $confirm) {
+                $message = refused('cms_contract_action', ['id' => $bare, 'confirm' => $confirm] + $mark, $mark['action'].' without the requisites of the side'.($confirm ? '' : ' (dry run)'));
+                check(mb_strpos($message, CmsContract::REQUISITES_PARTY_ERROR) !== false, 'with the text of the interface');
+            }
+        }
+        check(row($bare)['sent_at'] === null && row($bare)['signed_our_at'] === null && row($bare)['signed_party_at'] === null && row($bare)['snapshot_at'] === null
+            && !CmsContractSend::find()->andWhere(['cms_contract_id' => $bare])->exists(), 'and nothing is written');
+
         // «Подписан нами при отправке» (step Д1-8): only on request and only through ЭДО.
         $edoSend = ['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'ONE-1'];
         $oneStep = (int)run('cms_contract_create', ['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id, 'contractor_id' => (int)$party->id, 'number' => $number.'-ЭДО'])['id'];
@@ -278,7 +293,12 @@ try {
             && row($id)['snapshot_at'] !== null, 'sent: a row of the history, the summary and the snapshot of the requisites');
         check((int)CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->one()->storage_file_id === $projectFile, 'the only file of the contract is the sent one');
         check(!empty($sent['party_requisites']['is_snapshot']) || $sent['party_requisites'] !== [], 'The requisites of the side are returned');
-        refused('cms_contract_update', ['id' => $id, 'contractor_id' => null, 'cms_company_id' => (int)$A->id + 0, 'our_contractor_id' => 0], 'After the first sending the contractors are fixed');
+        // After the first sending the contractors are fixed: an update that tries to empty them leaves them as they were.
+        $kept = run('cms_contract_update', ['id' => $id, 'contractor_id' => null, 'cms_company_id' => (int)$A->id + 0, 'our_contractor_id' => 0]);
+        check((int)row($id)['contractor_id'] === (int)$party->id && (int)row($id)['our_contractor_id'] > 0 && !empty($kept['party_requisites']['is_snapshot']),
+            'After the first sending the contractors cannot be emptied');
+        $foreignParty = $partyContractor($company('чужие реквизиты', null));
+        refused('cms_contract_update', ['id' => $id, 'contractor_id' => (int)$foreignParty->id], 'and cannot be changed');
 
         refused('cms_contract_action', ['id' => $id, 'action' => 'refusal', 'side' => 'our', 'confirm' => true], 'A refusal only for an active contract');
         $our = run('cms_contract_action', ['id' => $id, 'action' => 'signed_our', 'date' => $dayText($today), 'confirm' => true]);
