@@ -433,6 +433,10 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- Step Д1-13: nothing changed here — `recordData()` still gives `document_data` through
+  cms-shop's `BillContracts::documentDataFor()`, which now asks the access of the contracts stored
+  as the sources of the basis (`document_data.basis_source`); that service key is dropped by
+  `ShopDocument::fields()` and never reaches an answer.
 - Step Д1-12: `cms_log_list`, `cms_log_get` and `cms_log_stats` read the journal through
   `CmsActivityService::journalQuery()` — `crm\CrmAccess::journalCondition()` of skeeks/cms, the
   rule of the card feeds (skill, `references/crm-access-levels.md`); without that method (an
