@@ -130,15 +130,16 @@ companies and client persons, through the employee's `forManager()` scope:
 - `cms_contract_action` (`cms.deal.write`) — `sent`, `signed_our`, `signed_party`, `refusal`,
   `terminate`, `reopen`: without `confirm` a check and a description of the consequence, with
   `confirm=true` the mark. The second signature needs a confirmation that is already with the
-  contract (a signed copy or a scan attached in the section, or a sending through ЭДО with the
-  document number). `sent` is a record that a person has sent the contract (nothing is sent by
-  the CRM). Through ЭДО the operator and the document number are enough; by mail and on paper
+  contract (a signed copy or a scan attached in the section, or a sending through ЭДО that
+  names the operator). `sent` is a record that a person has sent the contract (nothing is sent by
+  the CRM). Through ЭДО the operator is enough (`edo_external_id` — the
+  number of the document or a link to it — is optional); by mail and on paper
   it needs a file of the contract: the only one is taken, of several `cms_storage_file_id`
   names one. `edo_operator` is a code of the common list (`diadoc`, `sbis`, `astral`, `taxcom`,
   `1c-edo`) or the name of another operator; usual spellings are matched to a code, the answer
   gives `edo_operator_code` and `edo_operator_name`. `sign_our=true` with a sending through ЭДО marks our signature too (off by
   default). A second signature may name the ЭДО document itself (`edo_operator`,
-  `edo_external_id`): the sending through ЭДО is recorded with it. `unreplace` takes the mark
+  optionally `edo_external_id`): the sending through ЭДО is recorded with it. `unreplace` takes the mark
   «заменён» away from a contract whose replacer was returned to work or no longer points at it.
 
 A contract replaced by another one has the state `replaced` from the day the new one starts

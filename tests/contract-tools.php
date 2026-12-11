@@ -420,6 +420,23 @@ try {
         $restored = run('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace', 'confirm' => true]);
         check($restored['state'] === CmsContract::STATE_ACTIVE && $restored['replaced_end_date'] === null, 'unreplace: the old contract acts by its own term again');
 
+        // Step Д1-10, the addition: the number of the ЭДО document is optional, the operator is what confirms.
+        $bareId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-БН'])['id'];
+        $bareSent = run('cms_contract_action', ['id' => $bareId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'confirm' => true]);
+        check(count($bareSent['sends']) === 1 && $bareSent['sends'][0]['edo_external_id'] === null && $bareSent['has_sign_proof'] === true,
+            'sent through ЭДО with the operator and without a number is accepted and confirms');
+        refused('cms_contract_action', ['id' => $bareId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'other', 'confirm' => true], 'sent through ЭДО with «other» and no name');
+        $linkId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-СС'])['id'];
+        run('cms_contract_action', ['id' => $linkId, 'action' => 'signed_our', 'confirm' => true]);
+        $message = refused('cms_contract_action', ['id' => $linkId, 'action' => 'signed_party', 'confirm' => true], 'The second signature without a confirmation');
+        check(mb_strpos($message, 'номер документа') === false, 'and its text no longer asks for a number');
+        $docLink = 'https://diadoc.kontur.ru/Document/Show?letterId=1&documentId='.str_repeat('b', 400);
+        $byOperator = run('cms_contract_action', ['id' => $linkId, 'action' => 'signed_party', 'edo_operator' => 'diadoc', 'confirm' => true]);
+        check($byOperator['state'] === CmsContract::STATE_ACTIVE && $byOperator['sends'][0]['edo_external_id'] === null,
+            'signed_party with the operator alone: the ЭДО sending is recorded, the contract is active');
+        $withLink = run('cms_contract_action', ['id' => $linkId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'edo_external_id' => $docLink, 'confirm' => true]);
+        check(in_array($docLink, array_column($withLink['sends'], 'edo_external_id'), true), 'A link to the document is kept whole');
+
         // The sides of the reopened contract are changed: the earlier ЭДО document no longer confirms.
         $kept = run('cms_contract_get', ['id' => $newId]);
         check($kept['has_sign_proof'] === true && $kept['sends'][0]['stale'] === false, 'After reopen the confirmation still stands');
