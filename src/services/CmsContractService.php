@@ -256,6 +256,15 @@ class CmsContractService extends AbstractCmsService
         if (array_key_exists('cms_storage_file_id', $a)) {
             $input['storage_file_id'] = (int)$a['cms_storage_file_id'] ?: null;
         }
+        // «Подписан нами при отправке»: only on request (off by default) and only for a sending through ЭДО.
+        if (!empty($a['sign_our'])) {
+            if ($name !== 'sent' || ($a['method'] ?? null) !== CmsContractSend::METHOD_EDO || !$form->hasProperty('sign_our')) {
+                throw new Exception('sign_our: '.(defined(CmsContract::class.'::SIGN_WITH_SEND_ERROR') ? CmsContract::SIGN_WITH_SEND_ERROR
+                    : 'подпись вместе с отправкой отмечается только при отправке через ЭДО.'));
+            }
+            // A contract we have signed already just gets the sending, as in the window.
+            $input['sign_our'] = 1;
+        }
         // «Чем подтверждается» of the second signature: the API attaches no file, so a named ЭДО document is the choice.
         if (in_array($name, ['signed_our', 'signed_party'], true) && trim((string)($a['edo_external_id'] ?? '')) !== ''
             && defined(ContractActionForm::class.'::PROOF_EDO')) {
@@ -297,7 +306,11 @@ class CmsContractService extends AbstractCmsService
             case 'sent':
                 return $what.': будет отмечена отправка '.$date.' ('.mb_strtolower((string)(CmsContractSend::methods()[$form->method] ?? $form->method)).')'
                     .($model->snapshot_at ? '.' : '; реквизиты сторон будут зафиксированы.')
-                    .' CRM письмо не отправляет: это запись о том, что договор уже отправлен человеком.';
+                    .' CRM письмо не отправляет: это запись о том, что договор уже отправлен человеком.'
+                    .(method_exists($form, 'signsWithSend') && $form->signsWithSend()
+                        ? ' Вместе с отправкой будет отмечена подпись нашей стороны '.$date.'.'
+                        .($model->signed_party_at && $model->status === CmsContract::STATUS_DRAFT ? ' Это вторая подпись: документ станет действующим.' : '')
+                        : '');
             case 'signed_our':
             case 'signed_party':
                 $text = $what.': будет отмечена подпись '.($name === 'signed_our' ? 'нашей стороны' : 'контрагента').' '.$date.'.';

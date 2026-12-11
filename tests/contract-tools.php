@@ -245,6 +245,26 @@ try {
         $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-0']);
         check(!empty($preview['requires_confirmation']), 'sent through ЭДО with the operator and the number passes the check without a file');
         check(row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
+        // «Подписан нами при отправке» (step Д1-8): only on request and only through ЭДО.
+        $edoSend = ['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'ONE-1'];
+        $oneStep = (int)run('cms_contract_create', ['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id, 'contractor_id' => (int)$party->id, 'number' => $number.'-ЭДО'])['id'];
+        $plain = run('cms_contract_action', ['id' => $oneStep, 'confirm' => true] + $edoSend);
+        check($plain['sign_state'] === CmsContract::SIGN_NONE && row($oneStep)['signed_our_at'] === null && (int)row($oneStep)['sent_at'] === $today,
+            'sent through ЭДО without sign_our marks only the sending (the default is off)');
+        foreach (['email', 'paper'] as $method) {
+            $message = refused('cms_contract_action', ['id' => $oneStep, 'action' => 'sent', 'method' => $method, 'sign_our' => true, 'confirm' => true], 'sign_our with the method '.$method);
+            check(mb_strpos($message, CmsContract::SIGN_WITH_SEND_ERROR) !== false, 'with the text of the interface');
+        }
+        refused('cms_contract_action', ['id' => $oneStep, 'action' => 'signed_party', 'sign_our' => true, 'confirm' => true], 'sign_our belongs to sent only');
+        $preview = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-2', 'sign_our' => true] + $edoSend);
+        check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'подпись нашей стороны') !== false && row($oneStep)['signed_our_at'] === null
+            && count(run('cms_contract_get', ['id' => $oneStep])['sends']) === 1, 'The dry run of sent with sign_our tells both marks and writes nothing');
+        $signed = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-2', 'sign_our' => true, 'confirm' => true] + $edoSend);
+        check($signed['sign_state'] === CmsContract::SIGN_OUR && (int)row($oneStep)['signed_our_at'] === $today && count($signed['sends']) === 2 && $signed['files'] === []
+            && $signed['state'] === CmsContract::STATE_DRAFT, 'sent with sign_our: the sending and our signature, no signed file');
+        $again = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-3', 'sign_our' => true, 'confirm' => true] + $edoSend);
+        check(count($again['sends']) === 3 && $again['sign_state'] === CmsContract::SIGN_OUR, 'A contract we have signed already just gets the sending');
+
         $session = Yii::$app->session;
         ini_set('session.use_cookies', '0');
         if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }

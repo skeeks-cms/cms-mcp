@@ -433,6 +433,10 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
   in the card first.
+- `sent` with `method=edo` takes the optional `sign_our` (false by default): our signature of the
+  same day is marked with the sending, in one transaction, without a signed file. With another
+  method or another action it is refused (`CmsContract::SIGN_WITH_SEND_ERROR`); a contract we
+  have signed already just gets the sending. Existing calls without the argument do not sign.
 - `signed_our` / `signed_party` with `edo_external_id` set `ContractActionForm::$proof` to ЭДО:
   when the mark is the second signature and the contract has no confirmation, the service
   records a sending through ЭДО on the day of the signature in the same transaction

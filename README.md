@@ -134,7 +134,8 @@ companies and client persons, through the employee's `forManager()` scope:
   document number). `sent` is a record that a person has sent the contract (nothing is sent by
   the CRM). Through ЭДО the operator and the document number are enough; by mail and on paper
   it needs a file of the contract: the only one is taken, of several `cms_storage_file_id`
-  names one. A second signature may name the ЭДО document itself (`edo_operator`,
+  names one. `sign_our=true` with a sending through ЭДО marks our signature too (off by
+  default). A second signature may name the ЭДО document itself (`edo_operator`,
   `edo_external_id`): the sending through ЭДО is recorded with it.
 
 Files are read only, there is no delete, and automatic prolongation stays with the system.
