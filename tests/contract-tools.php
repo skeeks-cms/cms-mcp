@@ -407,6 +407,14 @@ try {
         check(ids(run('cms_contract_list', ['cms_company_id' => (int)$R->id, 'state' => 'replaced'])) === [$oldId]
             && ids(run('cms_contract_list', ['cms_company_id' => (int)$R->id, 'state' => 'active'])) === [$newId], 'The list filter knows the state «replaced»');
         check(!in_array('unreplace', $old['allowed_actions'], true), 'unreplace is not offered while the replacer acts');
+        check(!in_array('refusal', $old['allowed_actions'], true) && !in_array('terminate', $old['allowed_actions'], true), 'A replaced contract offers no refusal and no termination');
+        foreach ([['action' => 'refusal', 'side' => 'our'], ['action' => 'terminate', 'reason' => 'проверка']] as $call) {
+            foreach ([false, true] as $confirm) {
+                $message = refused('cms_contract_action', ['id' => $oldId, 'confirm' => $confirm] + $call, $call['action'].' of a replaced contract'.($confirm ? '' : ' (dry run)'));
+                check(mb_strpos($message, 'Договор заменён другим') !== false && mb_strpos($message, $number.'-Н') === false, 'with the text of the interface, the replacer is not named');
+            }
+        }
+        check(row($oldId)['status'] === CmsContract::STATUS_ACTIVE && row($oldId)['terminated_at'] === null, 'and nothing is written');
         $message = refused('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace', 'confirm' => true], 'unreplace while the replacer acts');
         check(mb_strpos($message, $number.'-Н') === false, 'and the refusal does not name the replacer');
         $preview = run('cms_contract_action', ['id' => $newId, 'action' => 'reopen']);
@@ -419,6 +427,7 @@ try {
         check(!empty($preview['requires_confirmation']) && row($oldId)['replaced_end_at'] !== null, 'The dry run of unreplace writes nothing');
         $restored = run('cms_contract_action', ['id' => $oldId, 'action' => 'unreplace', 'confirm' => true]);
         check($restored['state'] === CmsContract::STATE_ACTIVE && $restored['replaced_end_date'] === null, 'unreplace: the old contract acts by its own term again');
+        check(in_array('refusal', $restored['allowed_actions'], true) && in_array('terminate', $restored['allowed_actions'], true), 'and refusal and terminate are allowed again');
 
         // Step Д1-10, the addition: the number of the ЭДО document is optional, the operator is what confirms.
         $bareId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-БН'])['id'];
