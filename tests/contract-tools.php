@@ -231,11 +231,17 @@ try {
         check($byUnix['end_date'] === $dayText($today + 400 * CmsContract::DAY), 'A unix time is the midnight of its day');
         check(row($id)['status'] === CmsContract::STATUS_DRAFT && row($id)['signed_party_at'] === null && row($id)['subject'] === 'Изменённый предмет', 'Refused updates changed nothing');
 
+        // The API attaches no files: a person does it in the card. The tests attach the text of a contract as he would.
+        $session = Yii::$app->session;
+        ini_set('session.use_cookies', '0');
+        if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }
+        $project = static fn(string $name) => \skeeks\cms\services\TemporaryUploads::putBytes('%PDF-1.4 contract api test', $name)['token'];
+        $attachText = static fn(int $contractId): int => (int)CmsContract::findOne($contractId)->attachFiles([$project('text-'.$contractId.'.docx')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
         // Actions: a dry run first.
         refused('cms_contract_action', ['id' => $id, 'action' => 'prolong', 'confirm' => true], 'The dated system actions are not exposed');
         refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'confirm' => true], 'A token without the write scope marks nothing', true);
-        // A sending is marked only with a file of the contract (step Д1-6); the API attaches none, a person does.
-        // By mail and on paper — a file; through ЭДО — the operator and the number of the document (owner's decision 11.12.2026).
+        // The contract itself must be in the CRM before any sending and any signature (step Д1-15, owner's remark
+        // 12.12.2026) — through ЭДО too; the API attaches no file, a person does it in the card.
         foreach ([false, true] as $confirm) {
             foreach (['email' => CmsContract::SENT_FILE_ERROR, 'paper' => CmsContract::SENT_FILE_ERROR, 'edo' => CmsContract::SENT_EDO_ERROR] as $method => $text) {
                 $message = refused('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => $method, 'edo_external_id' => 'DOC-0', 'confirm' => $confirm],
@@ -243,9 +249,17 @@ try {
                 check(mb_strpos($message, $text) !== false, 'with the text of the interface');
             }
         }
-        $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-0']);
-        check(!empty($preview['requires_confirmation']), 'sent through ЭДО with the operator and the number passes the check without a file');
-        check(row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
+        foreach ([['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'DOC-0'],
+                     ['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'sign_our' => true],
+                     ['action' => 'signed_our'], ['action' => 'signed_party'], ['action' => 'signed_party', 'edo_operator' => 'diadoc']] as $mark) {
+            foreach ([false, true] as $confirm) {
+                $message = refused('cms_contract_action', ['id' => $id, 'confirm' => $confirm] + $mark,
+                    'Д1-15: '.$mark['action'].' without a file of the contract'.(isset($mark['method']) ? ' (ЭДО with the operator)' : '').($confirm ? '' : ' (dry run)'));
+                check(mb_strpos($message, CmsContract::CONTRACT_FILE_ERROR) !== false && mb_strpos($message, 'в карточке договора') !== false,
+                    'with the text of the interface, and the answer says where the file is attached');
+            }
+        }
+        check(row($id)['sent_at'] === null && row($id)['signed_our_at'] === null && row($id)['snapshot_at'] === null && !CmsContractSend::find()->andWhere(['cms_contract_id' => $id])->exists(), 'and nothing is written');
         // The requisites of the sides (step Д1-8): the only ones are put by the model, without them nothing is sent or signed.
         $auto = run('cms_contract_create', ['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id, 'number' => $number.'-АВТО']);
         check((int)row((int)$auto['id'])['contractor_id'] === (int)$party->id && (int)row((int)$auto['id'])['our_contractor_id'] > 0, 'create without contractor_id takes the only requisites of the side and our default ones');
@@ -264,6 +278,7 @@ try {
         // «Подписан нами при отправке» (step Д1-8): only on request and only through ЭДО.
         $edoSend = ['action' => 'sent', 'method' => 'edo', 'edo_operator' => 'Диадок', 'edo_external_id' => 'ONE-1'];
         $oneStep = (int)run('cms_contract_create', ['cms_company_id' => (int)$A->id, 'cms_contract_type_id' => (int)$type->id, 'contractor_id' => (int)$party->id, 'number' => $number.'-ЭДО'])['id'];
+        $attachText($oneStep);
         $plain = run('cms_contract_action', ['id' => $oneStep, 'confirm' => true] + $edoSend);
         check($plain['sign_state'] === CmsContract::SIGN_NONE && row($oneStep)['signed_our_at'] === null && (int)row($oneStep)['sent_at'] === $today,
             'sent through ЭДО without sign_our marks only the sending (the default is off)');
@@ -288,15 +303,11 @@ try {
         check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'подпись нашей стороны') !== false && row($oneStep)['signed_our_at'] === null
             && count(run('cms_contract_get', ['id' => $oneStep])['sends']) === 3, 'The dry run of sent with sign_our tells both marks and writes nothing');
         $signed = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-2', 'sign_our' => true, 'confirm' => true] + $edoSend);
-        check($signed['sign_state'] === CmsContract::SIGN_OUR && (int)row($oneStep)['signed_our_at'] === $today && count($signed['sends']) === 4 && $signed['files'] === []
-            && $signed['state'] === CmsContract::STATE_DRAFT, 'sent with sign_our: the sending and our signature, no signed file');
+        check($signed['sign_state'] === CmsContract::SIGN_OUR && (int)row($oneStep)['signed_our_at'] === $today && count($signed['sends']) === 4 && array_column($signed['files'], 'role') === [\skeeks\cms\models\CmsContractFile::ROLE_DRAFT]
+            && $signed['state'] === CmsContract::STATE_DRAFT, 'sent with sign_our: the sending and our signature, no signed file — only the text of the contract');
         $again = run('cms_contract_action', ['id' => $oneStep, 'edo_external_id' => 'ONE-3', 'sign_our' => true, 'confirm' => true] + $edoSend);
         check(count($again['sends']) === 5 && $again['sign_state'] === CmsContract::SIGN_OUR, 'A contract we have signed already just gets the sending');
 
-        $session = Yii::$app->session;
-        ini_set('session.use_cookies', '0');
-        if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }
-        $project = static fn(string $name) => \skeeks\cms\services\TemporaryUploads::putBytes('%PDF-1.4 contract api test', $name)['token'];
         $projectFile = (int)CmsContract::findOne($id)->attachFiles([$project('project.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
         $preview = run('cms_contract_action', ['id' => $id, 'action' => 'sent', 'method' => 'email', 'recipient' => 'client@example.test']);
         check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'письмо не отправляет') !== false && row($id)['sent_at'] === null
@@ -341,6 +352,9 @@ try {
         $child = run('cms_contract_create', ['parent_id' => $id, 'child_kind' => 'appendix', 'number' => '1', 'cms_company_id' => 0]);
         check((int)$child['parent_id'] === $id && (int)$child['cms_company_id'] === (int)$A->id && (int)$child['cms_contract_type_id'] === (int)$type->id && $child['parent']['id'] === $id,
             'An appendix takes the side and the kind of its contract');
+        // Д1-15: an appendix needs its own file — the file of the main contract does not replace it.
+        $message = refused('cms_contract_action', ['id' => (int)$child['id'], 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'confirm' => true], 'Д1-15: an appendix without its own file is not sent');
+        check(mb_strpos($message, CmsContract::CONTRACT_FILE_ERROR) !== false && CmsContract::findOne($id)->hasContractFile(), 'though the main contract has its file');
         refused('cms_contract_create', ['parent_id' => $id, 'child_kind' => 'something'], 'An unknown kind of a child document');
         refused('cms_contract_create', ['parent_id' => (int)$child['id'], 'child_kind' => 'appendix'], 'A child of a child');
         $main = run('cms_contract_list', ['cms_company_id' => (int)$A->id]);
@@ -382,8 +396,9 @@ try {
         // Step Д1-10. A replacement: the new contract becomes active — the old one ends the day before its start.
         $R = $company('замена через API', null);
         $rParty = $partyContractor($R);
-        $signedByEdo = static function (array $create, string $document) use ($dayText, $today): int {
+        $signedByEdo = static function (array $create, string $document) use ($dayText, $today, $attachText): int {
             $made = run('cms_contract_create', $create);
+            $attachText((int)$made['id']);
             run('cms_contract_action', ['id' => (int)$made['id'], 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'edo_external_id' => $document,
                 'sign_our' => true, 'date' => $dayText($today), 'confirm' => true]);
             run('cms_contract_action', ['id' => (int)$made['id'], 'action' => 'signed_party', 'date' => $dayText($today), 'confirm' => true]);
@@ -394,6 +409,7 @@ try {
         $oldId = $signedByEdo($rFields + ['number' => $number.'-С', 'start_at' => $dayText($today - 30 * CmsContract::DAY)], 'R-OLD');
         $draftNew = run('cms_contract_create', $rFields + ['number' => $number.'-Н', 'replaces_contract_id' => $oldId, 'start_at' => $dayText($today)]);
         $newId = (int)$draftNew['id'];
+        $attachText($newId);
         $old = run('cms_contract_get', ['id' => $oldId]);
         check($old['state'] === CmsContract::STATE_ACTIVE && $old['replaced_end_date'] === null && count($old['replaced_by']) === 1,
             'A replacing contract that is a draft changes nothing: the old one acts');
@@ -447,11 +463,13 @@ try {
 
         // Step Д1-10, the addition: the number of the ЭДО document is optional, the operator is what confirms.
         $bareId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-БН'])['id'];
+        $attachText($bareId);
         $bareSent = run('cms_contract_action', ['id' => $bareId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'diadoc', 'confirm' => true]);
         check(count($bareSent['sends']) === 1 && $bareSent['sends'][0]['edo_external_id'] === null && $bareSent['has_sign_proof'] === true,
             'sent through ЭДО with the operator and without a number is accepted and confirms');
         refused('cms_contract_action', ['id' => $bareId, 'action' => 'sent', 'method' => 'edo', 'edo_operator' => 'other', 'confirm' => true], 'sent through ЭДО with «other» and no name');
         $linkId = (int)run('cms_contract_create', $rFields + ['number' => $number.'-СС'])['id'];
+        $attachText($linkId);
         run('cms_contract_action', ['id' => $linkId, 'action' => 'signed_our', 'confirm' => true]);
         $message = refused('cms_contract_action', ['id' => $linkId, 'action' => 'signed_party', 'confirm' => true], 'The second signature without a confirmation');
         check(mb_strpos($message, 'номер документа') === false, 'and its text no longer asks for a number');
@@ -553,8 +571,7 @@ try {
             // Review 5: files — the protected download of the contract, never the public address of the storage.
             actAs($admin);
             $session = Yii::$app->session;
-            ini_set('session.use_cookies', '0');
-            if (!$session->isActive) { $session->setId(bin2hex(random_bytes(16))); $session->open(); }
+            if (!$session->isActive) { ini_set('session.use_cookies', '0'); $session->setId(bin2hex(random_bytes(16))); $session->open(); }
             $token = static fn(string $name) => \skeeks\cms\services\TemporaryUploads::putBytes('%PDF-1.4 contract api test', $name)['token'];
             $ownFile = (int)$own->attachFiles([$token('own.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;
             $foreignFile = (int)$foreign->attachFiles([$token('foreign.pdf')], \skeeks\cms\models\CmsContractFile::ROLE_DRAFT)[0]->storage_file_id;

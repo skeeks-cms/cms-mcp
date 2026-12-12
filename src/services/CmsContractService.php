@@ -314,7 +314,7 @@ class CmsContractService extends AbstractCmsService
         }
         $form->setAttributes($input);
         if (!$form->validate()) {
-            throw new Exception(implode(' ', array_values($form->getFirstErrors())));
+            throw new Exception($this->actionErrors($form));
         }
 
         if (empty($a['confirm'])) {
@@ -328,10 +328,25 @@ class CmsContractService extends AbstractCmsService
         }
 
         if (!$form->apply()) {
-            throw new Exception(implode(' ', array_values($form->getFirstErrors())));
+            throw new Exception($this->actionErrors($form));
         }
 
         return ['applied' => $name] + $this->contractData(CmsContract::findOne((int)$model->id), true);
+    }
+
+    /**
+     * The refusal of the window as the API tells it. The file of the contract (skeeks/cms Д1-15) is attached in
+     * the card: the API attaches no files, so the refusal says where to do it.
+     */
+    protected function actionErrors(ContractActionForm $form): string
+    {
+        $errors = array_values($form->getFirstErrors());
+        $text = implode(' ', $errors);
+        if (defined(CmsContract::class.'::CONTRACT_FILE_ERROR') && in_array(CmsContract::CONTRACT_FILE_ERROR, $errors, true)) {
+            $text .= ' Файл прикрепляется в карточке договора в CRM: через API файлы не прикладываются.';
+        }
+
+        return $text;
     }
 
     /** The name of an ЭДО operator given as a code or a free text (an older core has no list: the text itself). */
@@ -547,6 +562,10 @@ class CmsContractService extends AbstractCmsService
         $data['our_requisites'] = $m->getOurRequisites();
         $data['party_requisites'] = $m->getPartyRequisites();
         $data['has_sign_proof'] = $m->hasSignProof();
+        // The contract itself is in the CRM (skeeks/cms Д1-15): without its file nothing is sent or signed.
+        if (method_exists($m, 'hasContractFile')) {
+            $data['has_contract_file'] = $m->hasContractFile();
+        }
 
         $data['files'] = [];
         foreach ($m->contractFiles as $file) {

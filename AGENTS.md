@@ -426,9 +426,13 @@ skill's `references/crm-contracts.md`): `cms_contract_type_list` (`cms.deal_refe
   with what will happen; with `confirm=true` it applies. A refusal has the text of the interface
   in both cases — «подпись обеих сторон только с подтверждением» is
   `CmsContract::SIGN_PROOF_ERROR`.
+- Step Д1-15: every sending (ЭДО too) and every signature needs the file of the contract itself
+  (`CmsContract::CONTRACT_FILE_ERROR`); the API attaches none, so `actionErrors()` adds where it is
+  attached — in the dry run and with `confirm`. `cms_contract_get` gives `has_contract_file`;
+  `cms_contract_list` has the control `no_file`.
 - `sent` only records that a person has sent the contract; the CRM sends nothing (the preview
   says so). What it needs is `CmsContract::sentFileError()`, a rule of the service. Through ЭДО —
-  `edo_operator`, no file (`SENT_EDO_ERROR` without the operator and without a file);
+  `edo_operator` and the file of the contract, no signed copy (`SENT_EDO_ERROR` without the operator);
   `edo_external_id` is «номер или ссылка на документ», optional, up to 2000 characters. By mail and on paper — a file of the contract: without files the answer is
   `SENT_FILE_ERROR`, the only file is taken by default, of several `cms_storage_file_id` must
   name one (`SENT_FILE_CHOOSE_ERROR`); the API attaches no files, so a person attaches the file
