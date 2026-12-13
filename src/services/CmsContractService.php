@@ -391,6 +391,12 @@ class CmsContractService extends AbstractCmsService
                 return $what.': будет расторгнут '.$date.'.'.($drafts ? ' Черновиков приложений и соглашений будет закрыто: '.$drafts.'.' : '')
                     .' Вернуть договор в работу после этого может только администратор.';
             case 'reopen':
+                // A sent draft nobody signed: the return is a recall of its sending (ContractService::recallsSend()).
+                if (method_exists($service = ContractService::instance(), 'recallsSend') && $service->recallsSend($model)) {
+                    return $what.': отправка будет отмечена отозванной — запись о ней останется в истории отправок (recalled=true), договор снова будет считаться неотправленным,'
+                        .' зафиксированные реквизиты будут сняты; файл можно изменить и отправить заново. Контрагенту CRM ничего не сообщает.';
+                }
+
                 return $what.': вернётся в черновик, отметки подписей, отказа и расторжения и зафиксированные реквизиты будут сняты; история отправок останется.'
                     .' Если после этого изменить сторону или реквизиты, прежние подписанные экземпляры и отправки подпись подтверждать перестанут.'
                     .($model->replaces_contract_id && !$model->parent_id
@@ -592,7 +598,9 @@ class CmsContractService extends AbstractCmsService
             // The operator: the stored value (a code of the common list, or the name of another operator), its code and its name.
             return $this->recordData($send) + ['method_name' => (string)$send->methodName, 'sent_date' => $this->dayText($send->sent_at),
                     // Made before the sides were changed: stays in the history, confirms nothing.
-                    'stale' => (bool)$send->isStale]
+                    'stale' => (bool)$send->isStale,
+                    // Recalled: the contract was returned to work before any signature; the row stays in the history.
+                    'recalled' => (bool)($send->hasAttribute('recalled_at') && $send->recalled_at)]
                 + ($send->method === CmsContractSend::METHOD_EDO && class_exists(\skeeks\cms\edo\EdoOperators::class)
                     ? ['edo_operator_code' => \skeeks\cms\edo\EdoOperators::code($send->edo_operator), 'edo_operator_name' => \skeeks\cms\edo\EdoOperators::name($send->edo_operator)]
                     : []);

@@ -392,6 +392,20 @@ try {
         check(mb_strpos($message, 'Расторгнутый договор не редактируется') !== false, 'with the text of ContractService');
         $reopened = run('cms_contract_action', ['id' => $id, 'action' => 'reopen', 'confirm' => true]);
         check($reopened['state'] === CmsContract::STATE_DRAFT && $reopened['sign_state'] === CmsContract::SIGN_NONE && count($reopened['sends']) === 2, 'reopen (the administrator): a draft again, the sendings stay');
+        // Д2-2а: that draft is marked as sent and has no signature now — reopen once more recalls its sendings
+        // (the same rule of ContractService, no separate way in the API).
+        check(in_array('reopen', $reopened['allowed_actions'], true) && !empty($reopened['sent_date'])
+            && !array_filter($reopened['sends'], static fn($send) => $send['recalled'] !== false),
+            'A sent draft without signatures may be returned to work; its sendings are not recalled yet');
+        $preview = run('cms_contract_action', ['id' => $id, 'action' => 'reopen']);
+        check(!empty($preview['requires_confirmation']) && mb_strpos($preview['message'], 'отмечена отозванной') !== false && mb_strpos($preview['message'], 'recalled=true') !== false
+            && row($id)['sent_at'] !== null, 'The dry run of reopen for a sent unsigned draft tells about the recall and changes nothing');
+        $recalled = run('cms_contract_action', ['id' => $id, 'action' => 'reopen', 'confirm' => true]);
+        check($recalled['state'] === CmsContract::STATE_DRAFT && count($recalled['sends']) === 2 && !array_filter($recalled['sends'], static fn($send) => $send['recalled'] !== true)
+            && empty($recalled['sent_date']) && row($id)['sent_at'] === null && row($id)['snapshot_at'] === null && !in_array('reopen', $recalled['allowed_actions'], true),
+            'reopen of a sent unsigned draft: the sendings stay in the history as recalled, the contract is not sent any more');
+        $message = refused('cms_contract_action', ['id' => $id, 'action' => 'reopen', 'confirm' => true], 'A draft that is not sent is not returned to work');
+        check(mb_strpos($message, 'уже в работе') !== false, 'with the text of ContractService');
 
         // Step Д1-10. A replacement: the new contract becomes active — the old one ends the day before its start.
         $R = $company('замена через API', null);
