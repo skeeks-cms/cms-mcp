@@ -96,6 +96,10 @@ class CmsStorageFileService extends AbstractCmsService
         if ($this->contractFilesReady()) {
             $query->andWhere(['not in', StorageFile::tableName().'.id', \skeeks\cms\models\CmsContractFile::find()->select('storage_file_id')]);
         }
+        // The files of the editions of contract templates (skeeks/cms Д2-2) are not a part of the common list either.
+        if ($this->templateFilesReady()) {
+            $query->andWhere(['not in', StorageFile::tableName().'.id', \skeeks\cms\models\CmsContractTemplateVersion::find()->select('storage_file_id')]);
+        }
 
         return $this->page($query->orderBy(['id' => SORT_DESC]), $arguments, [$this, 'fileData']);
     }
@@ -122,7 +126,34 @@ class CmsStorageFileService extends AbstractCmsService
             ];
         }
 
+        // The file of an edition of a contract template: never a public address; without the permission of the
+        // templates — the same answer as for a missing file.
+        if ($this->templateFilesReady() && \skeeks\cms\models\CmsContractTemplateVersion::find()->andWhere(['storage_file_id' => (int)$file->id])->exists()) {
+            if (\skeeks\cms\models\CmsContractTemplateVersion::storageFileDenied((int)$file->id, \Yii::$app->user->identity)) {
+                throw new Exception(StorageFile::class.' #'.(int)$file->id.' not found.');
+            }
+
+            return [
+                'id' => (int)$file->id,
+                'original_name' => $file->original_name,
+                'size' => (int)$file->size,
+                'mime_type' => (string)$file->mime_type,
+                'url' => null,
+                'is_image' => false,
+                'contract_template_file' => true,
+                'note' => 'Файл редакции шаблона договора: скачивается в разделе «Шаблоны договоров».',
+            ];
+        }
+
         return $this->fileData($file);
+    }
+
+    /** The core has templates of contracts with the rule of the files of their editions (skeeks/cms Д2-2). */
+    protected function templateFilesReady(): bool
+    {
+        return class_exists(\skeeks\cms\models\CmsContractTemplateVersion::class)
+            && class_exists(\skeeks\cms\models\CmsContractTemplate::class)
+            && \skeeks\cms\models\CmsContractTemplate::ready();
     }
 
     /** The core has contracts with the rule of their files (skeeks/cms Д1-5). */
