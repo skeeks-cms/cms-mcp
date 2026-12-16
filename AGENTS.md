@@ -285,7 +285,16 @@ The executable sources of truth are the providers in `src/tools`, especially
 of truth is MCP `tools/list`.
 
 - Sites: `cms_site_list`, `cms_site_get`, `cms_site_context_get`.
-- Themes: `cms_theme_list`, `cms_theme_get`, `cms_theme_get_active`, `cms_theme_update`.
+- Themes: `cms_theme_list`, `cms_theme_get`, `cms_theme_get_active`, `cms_theme_update`, `cms_theme_activate`.
+  `cms_theme_update` changes only the validated `config` of one theme and
+  refuses `is_active`. `cms_theme_activate` (`cms.theme.write`, administrator
+  role as «Дизайн сайта») delegates to the core `CmsTheme::activate()`: without
+  `confirm=true` it is a preview with `requires_confirmation`; it returns the
+  previous, target and active theme. Settings are stored per theme and do not
+  follow a switch; `copy_config` (`true` or a list of keys) copies the previous
+  theme's saved keys that the new theme's config form accepts and validates,
+  and reports `copied_settings` / `skipped_settings` (`not_set`,
+  `not_supported`). Test: `THEME_ACTIVATE_TEST=local php tests/theme-activate.php`.
 - Settings: `cms_component_settings_list`, `cms_component_settings_get`, `cms_component_settings_get_effective`, `cms_component_settings_update`.
   The update writes to the same override level as administration: the default
   site saves default settings, any other site saves its site-level record. A

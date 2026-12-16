@@ -43,6 +43,12 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
                 'id' => ['type' => 'integer', 'description' => 'cms_theme id'],
                 'config' => ['type' => 'object', 'description' => 'Частичный набор настроек темы. Для Unify: header/footer=custom включают header_custom_html/footer_custom_html.'],
             ], ['id', 'config'])),
+            $this->tool('cms_theme_activate', 'Смена активной темы сайта (как «Включить» в «Дизайн сайта»): тема становится единственной активной темой своего сайта, остальные выключаются. Только администратор. Без confirm=true ничего не меняет и показывает, какая тема была и какая станет (requires_confirmation); публичный сайт меняется сразу после confirm=true — только после явного согласия пользователя. Настройки (config: header_custom_html, footer_custom_html, css_code и др.) хранятся у каждой темы отдельно и при смене темы сами не переносятся: передайте copy_config, чтобы перенести их из прежней активной темы, и проверьте copied_settings/skipped_settings, затем cms_theme_get новой темы.', 'cms.theme.write', [$site, 'themeActivate'], $this->objectSchema([
+                'id' => ['type' => 'integer', 'description' => 'cms_theme id темы, которую включить (см. cms_theme_list).'],
+                'cms_site_id' => ['type' => 'integer', 'description' => 'Необязательно: проверить, что тема принадлежит этому сайту.'],
+                'copy_config' => ['type' => ['boolean', 'array'], 'items' => ['type' => 'string'], 'description' => 'Перенести сохранённые настройки прежней активной темы: true — все ключи, которые принимает новая тема; список — только эти ключи. Перенесённые значения заменяют значения новой темы. По умолчанию false.'],
+                'confirm' => ['type' => 'boolean', 'description' => 'true — выполнить смену; без него только предпросмотр.'],
+            ], ['id'])),
 
             $this->tool('cms_component_settings_list', 'Список настраиваемых компонентов сайта и сохранённых настроек.', 'cms.settings.read', [$settings, 'settingsList'], $this->listSchema(['cms_site_id' => ['type' => 'integer']])),
             $this->tool('cms_component_settings_get', 'Сохранённые настройки компонента.', 'cms.settings.read', [$settings, 'settingsGet'], $this->objectSchema(['component' => ['type' => 'string'], 'cms_site_id' => ['type' => 'integer'], 'user_id' => ['type' => 'integer']], ['component'])),

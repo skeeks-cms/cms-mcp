@@ -4,6 +4,7 @@ namespace skeeks\cms\mcp\services;
 
 use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTheme;
+use skeeks\cms\rbac\CmsManager;
 use yii\base\Exception;
 
 class CmsSiteService extends AbstractCmsService
@@ -56,6 +57,10 @@ class CmsSiteService extends AbstractCmsService
             throw new Exception('OAuth CMS user is required.');
         }
 
+        if (array_key_exists('is_active', $arguments) || array_key_exists('is_active', (array)($arguments['config'] ?? []))) {
+            throw new Exception('cms_theme_update does not change the active theme; use cms_theme_activate.');
+        }
+
         $theme = $this->find(CmsTheme::class, $arguments);
         $config = (array)($arguments['config'] ?? []);
         if (!$config) {
@@ -100,6 +105,74 @@ class CmsSiteService extends AbstractCmsService
             'changed_settings' => array_keys($config),
             'changed_config' => $model->getAttributes(array_keys($config)),
         ];
+    }
+
+    /**
+     * Смена активной темы сайта. Без confirm=true ничего не сохраняет и отвечает requires_confirmation.
+     * Бизнес-правила — CmsTheme::activate() ядра.
+     */
+    public function themeActivate(array $arguments): array
+    {
+        if (!\Yii::$app->user->id) {
+            throw new Exception('OAuth CMS user is required.');
+        }
+        if (!\Yii::$app->user->can(CmsManager::PERMISSION_ROLE_ADMIN_ACCESS)) {
+            throw new Exception('Only an administrator can change the site theme (as «Дизайн сайта» in administration).');
+        }
+        if (!method_exists(CmsTheme::class, 'activate')) {
+            throw new Exception('Theme activation requires a newer skeeks/cms (CmsTheme::activate).');
+        }
+
+        $theme = $this->find(CmsTheme::class, $arguments);
+        if (!empty($arguments['cms_site_id']) && (int)$arguments['cms_site_id'] !== (int)$theme->cms_site_id) {
+            throw new Exception('cms_theme #'.$theme->id.' belongs to cms_site #'.$theme->cms_site_id.', not #'.(int)$arguments['cms_site_id'].'.');
+        }
+
+        $copy = $arguments['copy_config'] ?? false;
+        if (is_array($copy)) {
+            foreach ($copy as $key) {
+                if (!is_string($key) || $key === '') {
+                    throw new Exception('copy_config must be a boolean or a list of setting keys.');
+                }
+            }
+        } else {
+            $copy = (bool)$copy;
+        }
+
+        $confirm = !empty($arguments['confirm']);
+        $result = $theme->activate($copy, !$confirm);
+        if ($confirm) {
+            $theme->refresh();
+        }
+
+        /** @var CmsTheme|null $previous */
+        $previous = $result['previous'];
+        $brief = function (?CmsTheme $item) {
+            return $item ? [
+                'id' => (int)$item->id,
+                'code' => $item->code,
+                'name' => $item->themeName,
+            ] : null;
+        };
+        $response = [
+            'cms_site_id' => (int)$theme->cms_site_id,
+            'previous_theme' => $brief($previous),
+            'active_theme' => $confirm ? $brief($theme) : $brief($previous),
+            'target_theme' => $brief($theme),
+            'changed' => (bool)$result['changed'],
+            'copied_settings' => $result['copied'],
+            'skipped_settings' => (object)$result['skipped'],
+            'note' => 'Theme settings are stored per theme. Settings that were not copied stay with the previous theme.',
+        ];
+        if (!$confirm) {
+            $response['requires_confirmation'] = (bool)$result['changed'];
+            $response['message'] = $result['changed']
+                ? 'The public site will switch to theme «'.$theme->code.'». Repeat with confirm=true after explicit user confirmation.'
+                : 'Theme «'.$theme->code.'» is already the only active theme; nothing to change.';
+        } else {
+            $response['message'] = $result['changed'] ? 'Theme activated.' : 'Theme was already active; nothing changed.';
+        }
+        return $response;
     }
 
     public function siteData(CmsSite $site): array
