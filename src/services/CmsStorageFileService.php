@@ -189,23 +189,18 @@ class CmsStorageFileService extends AbstractCmsService
         if (preg_match('~^(php\d?|phtml|pht|phar|phps|cgi|pl|py|sh|asp|aspx|jsp|shtml|htaccess|htpasswd)$~', $extension)) {
             throw new Exception('Files of type .'.$extension.' are not stored.');
         }
-        if ($decoded !== null) {
-            $temporaryFile = tempnam(sys_get_temp_dir(), 'cms-mcp-');
-            if ($extension) {
-                $temporaryFileWithExtension = $temporaryFile.'.'.$extension;
-                rename($temporaryFile, $temporaryFileWithExtension);
-                $temporaryFile = $temporaryFileWithExtension;
-            }
-            if (file_put_contents($temporaryFile, $decoded) === false) {
-                throw new Exception('Unable to create temporary file.');
-            }
-            $source = $temporaryFile;
-        }
-        if (!$source) {
+        if (!$source && $decoded === null) {
             throw new Exception('Provide multipart file, source_url or base64.');
+        }
+        // Without a cluster the storage keeps the record and leaves the file among the temporary ones.
+        if (!empty($arguments['cluster_id']) && !isset(\Yii::$app->storage->clusters[(string)$arguments['cluster_id']])) {
+            throw new Exception('Unknown storage cluster_id.');
         }
 
         try {
+            if ($decoded !== null) {
+                $source = $temporaryFile = $this->temporaryFile($decoded, $extension, $temporaryFile);
+            }
             $data = [];
             if (!empty($arguments['cms_site_id'])) {
                 $data['cms_site_id'] = (int)$arguments['cms_site_id'];
@@ -220,6 +215,32 @@ class CmsStorageFileService extends AbstractCmsService
             }
         }
         return $this->fileData($file);
+    }
+
+    /**
+     * The bytes as a file for the storage, which moves it with its permissions. tempnam() makes a file for its owner only (0600):
+     * a web server of another system user would answer 403, so the file gets what an uploaded one has (move_uploaded_file()).
+     *
+     * @param string|null $created what is on the disk already, for the caller's cleanup when this method fails
+     */
+    private function temporaryFile(string $bytes, string $extension, ?string &$created): string
+    {
+        $created = tempnam(sys_get_temp_dir(), 'cms-mcp-');
+        if ($created === false) {
+            $created = null;
+            throw new Exception('Unable to create temporary file.');
+        }
+        if ($extension !== '') {
+            if (!rename($created, $created.'.'.$extension)) {
+                throw new Exception('Unable to create temporary file.');
+            }
+            $created .= '.'.$extension;
+        }
+        if (file_put_contents($created, $bytes) !== strlen($bytes) || !chmod($created, 0666 & ~umask())) {
+            throw new Exception('Unable to create temporary file.');
+        }
+
+        return $created;
     }
 
     public function fileData(StorageFile $file): array
