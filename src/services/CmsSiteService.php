@@ -63,8 +63,16 @@ class CmsSiteService extends AbstractCmsService
 
         $theme = $this->find(CmsTheme::class, $arguments);
         $config = (array)($arguments['config'] ?? []);
-        if (!$config) {
+        $unset = $arguments['unset'] ?? [];
+        if (!is_array($unset) || array_filter($unset, static fn($key) => !is_string($key) || $key === '')) {
+            throw new Exception('unset must be a list of setting keys.');
+        }
+        $unset = array_values(array_unique($unset));
+        if (!$config && !$unset) {
             throw new Exception('config must contain at least one setting.');
+        }
+        if ($both = array_intersect($unset, array_map('strval', array_keys($config)))) {
+            throw new Exception('The same setting is in config and in unset: '.implode(', ', $both));
         }
         if (strlen(json_encode($config)) > 1048576) {
             throw new Exception('Theme config payload is too large.');
@@ -77,17 +85,18 @@ class CmsSiteService extends AbstractCmsService
 
         $model = $object->configFormModel;
         $allowed = $model->safeAttributes();
-        $unknown = array_values(array_diff(array_keys($config), $allowed));
+        $unknown = array_values(array_diff(array_merge(array_keys($config), $unset), $allowed));
         if ($unknown) {
             throw new Exception('Unknown or read-only theme settings: '.implode(', ', $unknown));
         }
 
         $model->setAttributes($config);
-        if (!$model->validate(array_keys($config))) {
+        if ($config && !$model->validate(array_keys($config))) {
             throw new Exception('Theme config validation failed: '.$this->errorsArray($model->errors));
         }
 
-        $theme->config = array_merge((array)$theme->config, $model->getAttributes(array_keys($config)));
+        // A key taken out of the saved settings: the theme goes back to its own value, whatever it is in its later versions.
+        $theme->config = array_diff_key(array_merge((array)$theme->config, $config ? $model->getAttributes(array_keys($config)) : []), array_flip($unset));
         $theme->updated_by = \Yii::$app->user->id;
         if (!$theme->save()) {
             throw new Exception('Theme update failed: '.$this->modelErrors($theme));
@@ -103,8 +112,8 @@ class CmsSiteService extends AbstractCmsService
                 'updated_at' => (int)$theme->updated_at,
             ],
             'changed_settings' => array_keys($config),
-            'changed_config' => $model->getAttributes(array_keys($config)),
-        ];
+            'changed_config' => $config ? $model->getAttributes(array_keys($config)) : [],
+        ] + ($unset ? ['unset_settings' => $unset] : []);
     }
 
     /**

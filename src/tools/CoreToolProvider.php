@@ -39,10 +39,11 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_theme_list', 'Список тем сайта и их настроек.', 'cms.theme.read', [$site, 'themeList'], $this->siteSchema()),
             $this->tool('cms_theme_get', 'Карточка темы и эффективная конфигурация.', 'cms.theme.read', [$site, 'themeGet'], $this->idSchema()),
             $this->tool('cms_theme_get_active', 'Активная тема выбранного сайта.', 'cms.theme.read', [$site, 'themeActive'], $this->siteSchema()),
-            $this->tool('cms_theme_update', 'Частичное обновление валидируемых настроек темы. Перед записью прочитайте cms_theme_get и передавайте только изменяемые ключи.', 'cms.theme.write', [$site, 'themeUpdate'], $this->objectSchema([
+            $this->tool('cms_theme_update', 'Частичное обновление валидируемых настроек темы. Перед записью прочитайте cms_theme_get и передавайте только изменяемые ключи в config; unset убирает сохранённые ключи, и тема возвращается к своим значениям.', 'cms.theme.write', [$site, 'themeUpdate'], $this->objectSchema([
                 'id' => ['type' => 'integer', 'description' => 'cms_theme id'],
                 'config' => ['type' => 'object', 'description' => 'Частичный набор настроек темы. Для Unify: header/footer=custom включают header_custom_html/footer_custom_html.'],
-            ], ['id', 'config'])),
+                'unset' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Ключи, которые убрать из сохранённых настроек темы. Нужен хотя бы один ключ в config или в unset; один ключ сразу в обоих не принимается.'],
+            ], ['id'])),
             $this->tool('cms_theme_activate', 'Смена активной темы сайта (как «Включить» в «Дизайн сайта»): тема становится единственной активной темой своего сайта, остальные выключаются. Только администратор. Без confirm=true ничего не меняет и показывает, какая тема была и какая станет (requires_confirmation); публичный сайт меняется сразу после confirm=true — только после явного согласия пользователя. Настройки (config: header_custom_html, footer_custom_html, css_code и др.) хранятся у каждой темы отдельно и при смене темы сами не переносятся: передайте copy_config, чтобы перенести их из прежней активной темы, и проверьте copied_settings/skipped_settings, затем cms_theme_get новой темы.', 'cms.theme.write', [$site, 'themeActivate'], $this->objectSchema([
                 'id' => ['type' => 'integer', 'description' => 'cms_theme id темы, которую включить (см. cms_theme_list).'],
                 'cms_site_id' => ['type' => 'integer', 'description' => 'Необязательно: проверить, что тема принадлежит этому сайту.'],
@@ -253,7 +254,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             'enum' => [301, 302],
             'description' => 'HTTP status for an internal section redirect.',
         ];
-        $schema['properties']['attributes']['description'] = 'Section fields, including code, description_short, description_full, description_short_type, description_full_type, view_file, seo_h1, meta_title, redirect_tree_id and redirect_code.';
+        $schema['properties']['attributes']['description'] = 'Section fields, including code, description_short, description_full, description_short_type, description_full_type, view_file, seo_h1, meta_title, redirect_tree_id and redirect_code. A new view_file must be a template the theme of the site really has.';
         $schema['properties']['properties']['description'] = 'Values of additional properties defined for the section type. Standard section fields belong in attributes.';
         return $schema;
     }

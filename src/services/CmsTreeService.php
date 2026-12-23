@@ -58,6 +58,7 @@ class CmsTreeService extends AbstractCmsService
         $this->apply($model, $arguments, $this->writableAttributes());
         $this->prepareRedirect($model, $arguments);
         $this->ensureRedirectTarget($model, (int)$parent->cms_site_id);
+        $this->ensureViewFile($model, (int)$parent->cms_site_id);
         $model->active = $this->publishedValue($arguments, 'N');
         $transaction = CmsTree::getDb()->beginTransaction();
         try {
@@ -80,6 +81,7 @@ class CmsTreeService extends AbstractCmsService
         $this->apply($model, $arguments, $this->writableAttributes());
         $this->prepareRedirect($model, $arguments);
         $this->ensureRedirectTarget($model);
+        $this->ensureViewFile($model, (int)$model->cms_site_id);
         if (array_key_exists('publish', $arguments)) {
             $model->active = $this->publishedValue($arguments, $model->active);
         }
@@ -99,6 +101,11 @@ class CmsTreeService extends AbstractCmsService
         $valid = $model->validate();
         if ($redirectError = $this->redirectTargetError($model)) {
             $model->addError('redirect_tree_id', $redirectError);
+            $valid = false;
+        }
+        $parent = $model->isNewRecord ? CmsTree::findOne((int)($arguments['parent_id'] ?? 0)) : null;
+        if (!$model->hasErrors('view_file') && $viewError = $this->viewFileError($model, (int)($parent ? $parent->cms_site_id : $model->cms_site_id))) {
+            $model->addError('view_file', $viewError);
             $valid = false;
         }
         $propertyErrors = $this->validateProperties($model, $arguments);
@@ -202,5 +209,29 @@ class CmsTreeService extends AbstractCmsService
         }
 
         return null;
+    }
+
+    protected function ensureViewFile(CmsTree $model, int $cmsSiteId): void
+    {
+        if ($error = $this->viewFileError($model, $cmsSiteId)) {
+            throw new Exception($error);
+        }
+    }
+
+    /**
+     * A page with a template that is not there answers 500, so a new name of a template must be found where the page looks for it
+     * (PageTemplates). Only a changed value is checked: a section saved earlier with a missing template can still be edited.
+     */
+    protected function viewFileError(CmsTree $model, int $cmsSiteId): ?string
+    {
+        $name = $model->view_file;
+        if ($name === null || $name === '' || (!$model->isNewRecord && (string)$name === (string)$model->getOldAttribute('view_file'))) {
+            return null;
+        }
+        if (!is_string($name) || (new PageTemplates())->exists($name, $cmsSiteId) !== false) {
+            // Not a name at all is told by the rule of the model, what cannot be checked is not refused.
+            return null;
+        }
+        return 'Шаблона страницы «'.$name.'» нет у темы этого сайта: страница перестала бы открываться. Уберите view_file или возьмите шаблон, который уже есть у другого раздела сайта.';
     }
 }

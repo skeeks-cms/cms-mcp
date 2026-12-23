@@ -285,9 +285,16 @@ The executable sources of truth are the providers in `src/tools`, especially
 of truth is MCP `tools/list`.
 
 - Sites: `cms_site_list`, `cms_site_get`, `cms_site_context_get`.
+- Sections: a new `view_file` must be a template the theme of the section's
+  site has, or the call is refused (`PageTemplates`: the same search as the page —
+  theme, project, package). Only a changed value is checked; a page controller of
+  the project with its own `actionView` or `render` is not second-guessed. Test:
+  `PAGE_TEMPLATES_TEST=local php tests/page-templates.php`.
 - Themes: `cms_theme_list`, `cms_theme_get`, `cms_theme_get_active`, `cms_theme_update`, `cms_theme_activate`.
   `cms_theme_update` changes only the validated `config` of one theme and
-  refuses `is_active`. `cms_theme_activate` (`cms.theme.write`, administrator
+  refuses `is_active`. `unset` (a list of keys) takes saved keys out of `config`, so
+  the theme shows its own value again; `config` or `unset` is required, a key in
+  both is refused. `cms_theme_activate` (`cms.theme.write`, administrator
   role as «Дизайн сайта») delegates to the core `CmsTheme::activate()`: without
   `confirm=true` it is a preview with `requires_confirmation`; it returns the
   previous, target and active theme. Settings are stored per theme and do not
