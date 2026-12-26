@@ -148,8 +148,8 @@ class McpComponent extends Component
     {
         $result = [];
         foreach ($this->getTools() as $tool) {
-            $requiredScope = $tool->getRequiredScope();
-            if ($requiredScope && !$accessToken->hasScope($requiredScope)) {
+            $requiredScope = $this->grantedScope($tool, $accessToken);
+            if ($requiredScope === null) {
                 continue;
             }
             if (!$this->canExecuteTool($tool)) {
@@ -195,6 +195,22 @@ class McpComponent extends Component
         ];
     }
 
+    /**
+     * The scope that lets this key use the tool: '' — none is needed, null — the key has none. A tool may name several,
+     * `cms.tree.write|cms.theme.write`: any of them opens it, and it checks the one of the very record by itself
+     * (CmsRevisionService). Clients are always shown a single scope, the one this key has.
+     */
+    public function grantedScope(McpToolInterface $tool, $accessToken): ?string
+    {
+        $scopes = array_filter(explode('|', $tool->getRequiredScope()));
+        foreach ($scopes as $scope) {
+            if ($accessToken->hasScope($scope)) {
+                return $scope;
+            }
+        }
+        return $scopes ? null : '';
+    }
+
     public function canExecuteTool(McpToolInterface $tool): bool
     {
         $permission = $this->toolPermissions[$tool->getName()] ?? $this->permissionName;
@@ -223,6 +239,9 @@ class McpComponent extends Component
         $previousContext = ApiLogService::pushContext($toolContext);
         $previousToken = $this->_accessToken;
         $this->_accessToken = $accessToken;
+        // Who changes the texts of the site, for their history (skeeks/cms, revision\Revisions).
+        $revisions = class_exists(\skeeks\cms\revision\Revisions::class) ? \skeeks\cms\revision\Revisions::instance() : null;
+        $previousSource = $revisions ? $revisions->setContext(['api', $this->getCurrentClientName()]) : null;
         $startedAt = ApiLogService::startedAt();
 
         if ($this->enableApiLogging) {
@@ -231,7 +250,7 @@ class McpComponent extends Component
 
         try {
             $requiredScope = $tool->getRequiredScope();
-            if ($requiredScope && !$accessToken->hasScope($requiredScope)) {
+            if ($this->grantedScope($tool, $accessToken) === null) {
                 throw new ForbiddenHttpException('Missing OAuth scope: '.$requiredScope);
             }
             if (!$this->canExecuteTool($tool)) {
@@ -266,6 +285,7 @@ class McpComponent extends Component
             throw $e;
         } finally {
             $this->_accessToken = $previousToken;
+            if ($revisions) { $revisions->setContext($previousSource); }
             ApiLogService::restoreContext($previousContext);
         }
     }

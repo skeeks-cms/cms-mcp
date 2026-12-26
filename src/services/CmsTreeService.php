@@ -153,6 +153,7 @@ class CmsTreeService extends AbstractCmsService
             }
             $data['properties'] = $this->relatedValues($tree);
             $data['property_definitions'] = array_map([$this, 'propertyData'], $tree->relatedProperties);
+            $data += $this->revisionStates($tree);
         }
         return $data;
     }

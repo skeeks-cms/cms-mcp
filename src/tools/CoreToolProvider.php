@@ -74,6 +74,8 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_content_type_get', 'Карточка cms_content_type.', 'cms.content.read', [$content, 'contentTypeGet'], $this->idSchema()),
             $this->tool('cms_content_list', 'Список типов публикаций cms_content.', 'cms.content.read', [$content, 'contentList'], $this->listSchema(['content_type' => ['type' => 'string'], 'cms_tree_type_id' => ['type' => 'integer'], 'is_active' => ['type' => 'integer']])),
             $this->tool('cms_content_get', 'Настройки типа публикации и требуемые поля.', 'cms.content.read', [$content, 'contentGet'], $this->idSchema()),
+            $this->tool('cms_content_create', 'Создание вида содержимого (как «Настройки → Контент»): например «Дилеры» с кодом dealers. Только администратор. Код уникален на всей установке: сначала cms_content_list. Дальше добавьте поля через cms_content_property_create и записи через cms_content_element_create.', 'cms.content.write', [$content, 'contentCreate'], $this->contentMutationSchema()),
+            $this->tool('cms_content_update', 'Частичное изменение вида содержимого; только администратор. Передавайте только изменяемые поля. На code опираются шаблоны и адресация из кода: у работающего вида содержимого его меняют только по прямой просьбе.', 'cms.content.write', [$content, 'contentUpdate'], $this->contentMutationSchema(true)),
             $this->tool('cms_content_property_list', 'Компактный пагинируемый список дополнительных полей. Настройки одного поля читайте через cms_content_property_get, варианты — через cms_content_property_enum_list.', 'cms.content.read', [$content, 'contentPropertyList'], $this->objectSchema([
                 'content_id' => ['type' => 'integer'],
                 'q' => ['type' => 'string'],
@@ -191,6 +193,24 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             ],
             'file_ids' => ['type' => 'array', 'items' => ['type' => 'integer']],
         ], $required);
+    }
+
+    protected function contentMutationSchema(bool $update = false): array
+    {
+        $flag = ['type' => ['boolean', 'integer']];
+        return $this->objectSchema(($update ? ['id' => ['type' => 'integer', 'description' => 'cms_content id']] : []) + [
+            'name' => ['type' => 'string', 'maxLength' => 255, 'description' => 'Название во множественном числе, как в меню: «Дилеры».'],
+            'code' => ['type' => 'string', 'maxLength' => 50, 'description' => 'Латиница, цифры и дефис, первая — буква.'],
+            'is_visible' => $flag + ['description' => 'Показывать в меню админки. По умолчанию да.'],
+            'is_have_page' => $flag + ['description' => 'У каждой записи есть своя страница на сайте. По умолчанию да; для справочников без страниц передайте false.'],
+            'content_type' => ['type' => ['string', 'null'], 'description' => 'Группа меню админки: code из cms_content_type_list. Без неё пункт стоит в меню сам по себе.'],
+            'name_one' => ['type' => 'string', 'maxLength' => 100, 'description' => 'Название одной записи: «Дилер». По умолчанию name.'],
+            'name_meny' => ['type' => 'string', 'maxLength' => 100, 'description' => 'Название записей во множественном числе. По умолчанию name.'],
+            'is_active' => $flag,
+            'priority' => ['type' => 'integer', 'description' => 'Порядок, меньше — выше; по умолчанию 500.'],
+            'description' => ['type' => 'string'],
+            'view_file' => ['type' => ['string', 'null'], 'description' => 'Шаблон страницы записи. По умолчанию — с именем code, а если у темы такого нет — default.'],
+        ], $update ? ['id'] : ['name', 'code']);
     }
 
     protected function contentPropertyMutationSchema(bool $update = false): array

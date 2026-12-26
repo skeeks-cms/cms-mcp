@@ -113,6 +113,16 @@ abstract class AbstractCmsService extends Component
         ];
     }
 
+    /**
+     * The states of the texts of a section, a record or a theme, to be passed back with cms_html_patch and cms_revision_restore:
+     * ['revisions' => [field => ['revision', 'number']]]; nothing with a core that keeps no history.
+     */
+    protected function revisionStates(ActiveRecord $model): array
+    {
+        $revisions = CmsRevisionService::isSupported() ? \skeeks\cms\revision\Revisions::instance() : null;
+        return $revisions ? ['revisions' => $revisions->state($model)] : [];
+    }
+
     public function propertyData($property): array
     {
         $data = $this->recordData($property);

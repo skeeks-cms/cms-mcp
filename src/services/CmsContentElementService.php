@@ -24,6 +24,11 @@ class CmsContentElementService extends AbstractCmsService
         'cms_measure_code', 'is_offer_property', 'is_img_offer_property', 'is_sticker',
     ];
 
+    /** Поля вида содержимого, которые меняются через API; остальное — в «Настройки → Контент». */
+    protected $contentWritable = [
+        'name', 'code', 'content_type', 'is_visible', 'is_have_page', 'is_active', 'priority', 'description', 'name_one', 'name_meny', 'view_file',
+    ];
+
     protected $propertyEnumWritable = [
         'value', 'code', 'priority', 'def', 'value_for_saved_filter', 'description', 'color', 'cms_image_id',
     ];
@@ -52,6 +57,109 @@ class CmsContentElementService extends AbstractCmsService
     public function contentGet(array $arguments): array
     {
         return $this->contentData($this->find(CmsContent::class, $arguments), true);
+    }
+
+    /**
+     * Вид содержимого создаётся так же, как в «Настройки → Контент» (/cms/admin-cms-content/create). Характеристики к нему
+     * добавляет cms_content_property_create.
+     */
+    public function contentCreate(array $arguments): array
+    {
+        $this->assertContentManager();
+        // Without the defaults of the columns: some are older than the model («Y» where it now takes a number); its rules have their own.
+        $model = new CmsContent();
+        return $this->mutateContent($model, $arguments);
+    }
+
+    public function contentUpdate(array $arguments): array
+    {
+        $this->assertContentManager();
+        return $this->mutateContent($this->find(CmsContent::class, $arguments), $arguments);
+    }
+
+    protected function assertContentManager(): void
+    {
+        if (!\Yii::$app->user->id) {
+            throw new Exception('OAuth CMS user is required.');
+        }
+        if (!\Yii::$app->user->can(CmsManager::PERMISSION_ROLE_ADMIN_ACCESS)) {
+            throw new Exception('Виды содержимого создаёт и меняет только администратор, как в администрировании.');
+        }
+    }
+
+    protected function mutateContent(CmsContent $model, array $arguments): array
+    {
+        $isNew = $model->isNewRecord;
+        $source = array_diff_key(array_merge($arguments, (array)($arguments['attributes'] ?? [])), array_flip($isNew ? ['attributes'] : ['attributes', 'id']));
+        if ($unknown = array_diff(array_map('strval', array_keys($source)), $this->contentWritable)) {
+            throw new Exception('Через API не задаются: '.implode(', ', $unknown).'. Доступны: '.implode(', ', $this->contentWritable).'.');
+        }
+        if (!$source) {
+            throw new Exception('Не передано ни одного поля.');
+        }
+        foreach (['is_visible', 'is_have_page', 'is_active'] as $flag) {
+            if (array_key_exists($flag, $source)) {
+                if (!is_bool($source[$flag]) && !in_array($source[$flag], [0, 1, '0', '1'], true)) {
+                    throw new Exception($flag.' — да или нет (true, false).');
+                }
+                $source[$flag] = $source[$flag] ? 1 : 0;
+            }
+        }
+        foreach (['name', 'code'] as $required) {
+            if (array_key_exists($required, $source)) {
+                $source[$required] = is_string($source[$required]) ? trim($source[$required]) : '';
+            }
+            if (($isNew || array_key_exists($required, $source)) && ($source[$required] ?? '') === '') {
+                throw new Exception($required.' — обязательное поле.');
+            }
+        }
+        if (array_key_exists('code', $source) && $twin = CmsContent::find()->andWhere(['code' => $source['code']])->andFilterWhere(['!=', 'id', $model->id])->one()) {
+            throw new Exception('Вид содержимого с кодом «'.$twin->code.'» уже есть: #'.$twin->id.' «'.$twin->name.'».');
+        }
+        if (array_key_exists('content_type', $source)) {
+            $source['content_type'] = (string)$source['content_type'] === '' ? null : (string)$source['content_type'];
+            if ($source['content_type'] !== null && !CmsContentType::find()->andWhere(['code' => $source['content_type']])->exists()) {
+                throw new Exception('Нет группы меню с кодом «'.$source['content_type'].'» (cms_content_type_list). Без content_type вид содержимого стоит в меню сам по себе.');
+            }
+        }
+        $this->applyWritable($model, $source, $this->contentWritable);
+        $warnings = $this->ensureElementTemplate($model, array_key_exists('view_file', $source));
+
+        try {
+            $this->save($model, 'Вид содержимого не сохранён');
+        } catch (\yii\db\IntegrityException $e) {
+            throw new Exception('Вид содержимого с кодом «'.$model->code.'» только что создан другим запросом: cms_content_list.', 0, $e);
+        }
+        return $this->contentData($model, true) + ($warnings ? ['warnings' => $warnings] : []);
+    }
+
+    /**
+     * Страница записи выводится шаблоном темы: view_file, а без него — с именем кода вида содержимого. Нет такого шаблона — страница
+     * отвечала бы ошибкой, поэтому новый вид содержимого получает общий шаблон темы default.
+     *
+     * @return string[] предупреждения для ответа
+     */
+    protected function ensureElementTemplate(CmsContent $model, bool $named): array
+    {
+        $changed = $model->isNewRecord || $model->isAttributeChanged('code', false) || $model->isAttributeChanged('view_file', false) || $model->isAttributeChanged('is_have_page', false);
+        $site = \Yii::$app->skeeks->site;
+        // An unset value of a new model is «yes», as in its rules.
+        if (!$changed || !$site || ($model->is_have_page !== null && !(int)$model->is_have_page)) {
+            return [];
+        }
+        $templates = new PageTemplates();
+        $name = (string)($model->view_file ?: $model->code);
+        if ($templates->exists($name, (int)$site->id, PageTemplates::ELEMENT) !== false) {
+            return [];
+        }
+        if ($named && $model->view_file) {
+            throw new Exception('Шаблона записи «'.$name.'» нет у темы этого сайта: страницы записей перестали бы открываться. Уберите view_file или возьмите шаблон, который уже есть у другого вида содержимого.');
+        }
+        if ($model->view_file || $templates->exists('default', (int)$site->id, PageTemplates::ELEMENT) !== true) {
+            throw new Exception('У темы этого сайта нет шаблона для страниц записей «'.$name.'»: они перестали бы открываться. Передайте is_have_page=false или view_file с готовым шаблоном.');
+        }
+        $model->view_file = 'default';
+        return ['У темы нет своего шаблона «'.$name.'», поэтому страницы записей выводит общий шаблон темы (view_file=default).'];
     }
 
     public function contentPropertyList(array $arguments): array
@@ -758,6 +866,7 @@ class CmsContentElementService extends AbstractCmsService
             $data['treeIds'] = array_map('intval', $element->getElementTrees()->select('tree_id')->orderBy('tree_id')->column());
             $data['properties'] = $this->relatedValues($element);
             $data['property_definitions'] = array_map([$this, 'contentPropertyData'], $element->relatedProperties);
+            $data += $this->revisionStates($element);
         }
         return $data;
     }

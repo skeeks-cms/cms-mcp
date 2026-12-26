@@ -38,7 +38,8 @@ class CmsSiteService extends AbstractCmsService
 
     public function themeGet(array $arguments): array
     {
-        return $this->themeData($this->find(CmsTheme::class, $arguments));
+        $theme = $this->find(CmsTheme::class, $arguments);
+        return $this->themeData($theme) + $this->revisionStates($theme);
     }
 
     public function themeActive(array $arguments): array
@@ -48,7 +49,7 @@ class CmsSiteService extends AbstractCmsService
         if (!$theme) {
             throw new Exception('Active theme not found.');
         }
-        return $this->themeData($theme);
+        return $this->themeData($theme) + $this->revisionStates($theme);
     }
 
     public function themeUpdate(array $arguments): array

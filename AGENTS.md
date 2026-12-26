@@ -238,6 +238,7 @@ Retry with the returned confirmation flag only after explicit approval.
 - `CmsComponentSettingsService`: component discovery and effective settings.
 - `CmsTreeService`: sections, section types, properties, drafts and publication.
 - `CmsContentElementService`: content types, publications, content properties and their enum values.
+- `CmsRevisionService`: pieces of texts and their history over the core `siteRevisions`.
 - `CmsStorageFileService`: file lookup and multipart, URL or base64 upload.
 - `CmsSavedFilterService`: public SEO filter pages, exact selector resolution,
   consistency validation and duplicate-safe creation.
@@ -290,6 +291,26 @@ of truth is MCP `tools/list`.
   theme, project, package). Only a changed value is checked; a page controller of
   the project with its own `actionView` or `render` is not second-guessed. Test:
   `PAGE_TEMPLATES_TEST=local php tests/page-templates.php`.
+- Pieces of texts and their history (`RevisionToolProvider`, `CmsRevisionService`; the rules are `skeeks/cms` `revision\Revisions`, an
+  older core has no such tools): `cms_html_patch`, `cms_revision_list`, `cms_revision_restore` for `object` `cms_tree`,
+  `cms_content_element`, `cms_theme`.
+  - `cms_tree_get`, `cms_content_element_get`, `cms_theme_get`, `cms_theme_get_active` give `revisions.<field>.revision`; pass it back as
+    `revision`, and a change made since is a refusal (422), not a loss. Without it a piece is still replaced in the present text under
+    a lock.
+  - `edits` — 1 to 50 pairs `{old, new}`, in order, all or none; each `old` exactly once in the text. A repeated call answers
+    `already_applied`; to make the same insertion again pass the present `revision`.
+  - `cms_revision_restore` answers `requires_confirmation` with `later_changes` when somebody else (another person, another program
+    or the same person by hand) changed the text after that revision; repeat with `confirm=true` **and** the `revision` of that answer.
+  - No new scopes: `requiredScope` of these tools names several (`cms.tree.write|cms.content.write|cms.theme.write`), any of them opens
+    the tool, the service checks the one of the very record, and a client is shown the one its key has
+    (`McpComponent::grantedScope()`). A record of another site needs its `cms_site_id`.
+  - `McpComponent::execute()` tells the history that the change comes from the API and the name of the OAuth client.
+  Test: `HTML_PATCH_TEST=local php tests/html-patch.php`.
+- Kinds of content: `cms_content_create`, `cms_content_update` (`cms.content.write`, administrator role as «Настройки → Контент»):
+  `name`, `code`, `content_type`, `is_visible`, `is_have_page`, `is_active`, `priority`, `description`, `name_one`, `name_meny`,
+  `view_file`; anything else is refused. The page of a record is shown by the template named by `view_file` or by the code; when the
+  theme has none, a new kind gets `view_file=default` and a warning, otherwise its pages would answer 500. `cms_content` has no
+  site: the code is unique for the installation. Test: `CONTENT_CREATE_TEST=local php tests/content-create.php`.
 - Themes: `cms_theme_list`, `cms_theme_get`, `cms_theme_get_active`, `cms_theme_update`, `cms_theme_activate`.
   `cms_theme_update` changes only the validated `config` of one theme and
   refuses `is_active`. `unset` (a list of keys) takes saved keys out of `config`, so

@@ -42,6 +42,7 @@ return [
             'class' => \skeeks\cms\mcp\McpComponent::class,
             'toolProviders' => [
                 \skeeks\cms\mcp\tools\CoreToolProvider::class,
+                \skeeks\cms\mcp\tools\RevisionToolProvider::class,
                 \skeeks\cms\mcp\tools\SavedFilterToolProvider::class,
                 \skeeks\cms\mcp\tools\CrmToolProvider::class,
                 \skeeks\cms\mcp\tools\ActivityToolProvider::class,
