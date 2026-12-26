@@ -295,7 +295,7 @@ of truth is MCP `tools/list`.
   older core has no such tools): `cms_html_patch`, `cms_revision_list`, `cms_revision_restore` for `object` `cms_tree`,
   `cms_content_element`, `cms_theme`.
   - `cms_tree_get`, `cms_content_element_get`, `cms_theme_get`, `cms_theme_get_active` give `revisions.<field>.revision`; pass it back as
-    `revision`, and a change made since is a refusal (422), not a loss. Without it a piece is still replaced in the present text under
+    `revision`, and a change made since is a refusal (422), not a loss. A client that has read the text always passes it. Without it a piece is still replaced in the present text under
     a lock.
   - `edits` — 1 to 50 pairs `{old, new}`, in order, all or none; each `old` exactly once in the text. A repeated call answers
     `already_applied`; to make the same insertion again pass the present `revision`.
