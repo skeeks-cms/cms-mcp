@@ -25,6 +25,10 @@ class PageTemplates
     /** true — there is one, false — surely none, null — cannot be told (a wrong name is told by the rule of the model). */
     public function exists(string $name, int $cmsSiteId, string $page = self::TREE): ?bool
     {
+        // A view of a package works with any theme (a core before 6.4.9.110 has none).
+        if ($page === self::TREE && method_exists(\Yii::$app->skeeks, 'treeViewFile') && \Yii::$app->skeeks->treeViewFile($name) !== null) {
+            return true;
+        }
         try {
             $file = ViewNameValidator::forRender($name);
         } catch (\Throwable $e) {

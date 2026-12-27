@@ -31,7 +31,7 @@ class McpComponent extends Component
      * (inert when cms-mcp is not installed), keyed by a name a site can
      * switch off with null. Extensions: toolProviders, historySources,
      * historyLogDescribers, overviewContributors, personalLinkPatterns,
-     * changeSets (see extensions()).
+     * changeSets, pageTexts (see extensions()).
      */
     public $paramsKey = 'cmsMcp';
     /** @var array source name => config of a crm\HistorySourceInterface */
@@ -44,6 +44,8 @@ class McpComponent extends Component
     public $personalLinkPatterns = [];
     /** @var array name => config of a tools\ChangeSetsInterface: tools that change a draft of a set instead of the site when the call has change_set_id */
     public $changeSets = [];
+    /** @var array name => config of a tools\PageTextsInterface: pages made of something else than description_full */
+    public $pageTexts = [];
     private $_extensionObjects = [];
     public $permissionName = CmsManager::PERMISSION_ADMIN_ACCESS;
     public $toolPermissions = [];

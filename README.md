@@ -193,6 +193,7 @@ installed):
     'overviewContributors' => ['mailing' => MailingOverviewContributor::class], // crm\OverviewContributorInterface
     'personalLinkPatterns' => ['unsubscribe' => '~/\~unsub/~'],
     'changeSets' => ['site-blocks' => DraftTools::class],                   // tools\ChangeSetsInterface
+    'pageTexts' => ['site-blocks' => PageTexts::class],                     // tools\PageTextsInterface
 ]],
 ```
 

@@ -2,12 +2,14 @@
 
 namespace skeeks\cms\mcp\services;
 
+use skeeks\cms\mcp\tools\PageTextsInterface;
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsSiteRevision;
 use skeeks\cms\models\CmsTheme;
 use skeeks\cms\models\CmsTree;
 use skeeks\cms\revision\Revisions;
 use yii\base\Exception;
+use yii\base\UserException;
 use yii\db\ActiveRecord;
 use yii\web\ForbiddenHttpException;
 
@@ -38,7 +40,11 @@ class CmsRevisionService extends AbstractCmsService
     public function htmlPatch(array $arguments): array
     {
         $this->assertUser();
+        if ($texts = $this->packageOf($arguments, 'write')) {
+            return $texts->patch($arguments);
+        }
         $object = $this->object($arguments, 'write');
+        $this->assertPageText($object, (string)($arguments['field'] ?? ''));
         $edits = $arguments['edits'] ?? null;
         if (!is_array($edits)) {
             throw new Exception('Нужен список edits: [{"old": "что заменить", "new": "на что"}].');
@@ -57,6 +63,9 @@ class CmsRevisionService extends AbstractCmsService
 
     public function revisionList(array $arguments): array
     {
+        if ($texts = $this->packageOf($arguments, 'read')) {
+            return $texts->revisionList($arguments);
+        }
         if (!empty($arguments['number'])) {
             $revision = $this->revision($arguments, 'read');
 
@@ -80,6 +89,9 @@ class CmsRevisionService extends AbstractCmsService
     public function revisionRestore(array $arguments): array
     {
         $this->assertUser();
+        if ($texts = $this->packageOf($arguments, 'write')) {
+            return $texts->revisionRestore($arguments);
+        }
         $revision = $this->revision($arguments, 'write');
         $result = $this->revisions()->restore($revision, $this->revisionArgument($arguments), !empty($arguments['confirm']));
         $data = $this->changeData($result, (string)$revision->field) + ['restored_number' => (int)$revision->id];
@@ -96,7 +108,47 @@ class CmsRevisionService extends AbstractCmsService
 
         return $data + ($later ? ['later_changes' => $later] : []) + ['message' => $result['changed']
             ? 'Текст возвращён. Тот, что был до возврата, остался в истории — редакция '.($result['before'] ? (int)$result['before']->id : 0).'.'
-            : 'Сейчас на сайте этот же текст, менять нечего.'];
+            : 'Сейчас на сайте этот же текст, менять нечего.'] + $this->unseen($result['model'], (string)$revision->field);
+    }
+
+    /** @return PageTextsInterface[] */
+    public static function pageTexts(): array
+    {
+        return \Yii::$app->has('cmsMcp') ? \Yii::$app->cmsMcp->extensionObjects('pageTexts', PageTextsInterface::class) : [];
+    }
+
+    /** The package that has objects of this kind. They are parts of pages, so the scope is the one of sections. */
+    private function packageOf(array $arguments, string $right): ?PageTextsInterface
+    {
+        $type = $arguments['object'] ?? '';
+        foreach (!is_string($type) || $type === '' || isset(self::OBJECTS[$type]) ? [] : self::pageTexts() as $texts) {
+            if (isset($texts->objects()[$type])) {
+                $this->assertScope(self::OBJECTS['cms_tree']['scope'].'.'.$right);
+
+                return $texts;
+            }
+        }
+
+        return null;
+    }
+
+    private function assertPageText(ActiveRecord $object, string $field): void
+    {
+        foreach ($object instanceof CmsTree ? self::pageTexts() : [] as $texts) {
+            $texts->assertWrite($object, [$field]);
+        }
+    }
+
+    /** A return is always possible: the text waits for the day the page shows it again. */
+    private function unseen(ActiveRecord $object, string $field): array
+    {
+        try {
+            $field === 'description_full' && $this->assertPageText($object, $field);
+
+            return [];
+        } catch (UserException $e) {
+            return ['warning' => 'Посетитель этого текста сейчас не видит: '.$e->getMessage()];
+        }
     }
 
     private function changeData(array $result, string $field): array

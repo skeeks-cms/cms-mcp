@@ -4,7 +4,9 @@ namespace skeeks\cms\mcp\services;
 
 use skeeks\cms\models\CmsTree;
 use skeeks\cms\models\CmsTreeType;
+use skeeks\cms\revision\Revisions;
 use yii\base\Exception;
+use yii\base\UserException;
 
 class CmsTreeService extends AbstractCmsService
 {
@@ -21,7 +23,42 @@ class CmsTreeService extends AbstractCmsService
 
     public function treeGet(array $arguments): array
     {
-        return $this->treeData($this->find(CmsTree::class, $arguments), true);
+        return $this->card($this->find(CmsTree::class, $arguments));
+    }
+
+    private function card(CmsTree $tree): array
+    {
+        $data = $this->treeData($tree, true);
+        foreach (CmsRevisionService::pageTexts() as $texts) {
+            $data += $texts->describe($tree);
+        }
+        return $data;
+    }
+
+    /**
+     * From the question whether this page may be written until the save nobody makes another page of it: a change set publishes under the
+     * same lock (Revisions::together()). Null — nothing to hold.
+     */
+    private function holdPage(CmsTree $model): ?string
+    {
+        $revisions = CmsRevisionService::isSupported() ? Revisions::instance() : null;
+        if (!$revisions || !CmsRevisionService::pageTexts() || !$model->getDirtyAttributes(['description_full', 'view_file'])) {
+            return null;
+        }
+        $held = $revisions->hold($model);
+        if ($held === null && $revisions->isReady()) {
+            throw new UserException('Эту страницу сейчас меняют. Ничего не изменено, повторите через несколько секунд.');
+        }
+        return $held;
+    }
+
+    /** A page made of something else than its text: the package that shows it says what may be written. */
+    private function assertPageTexts(CmsTree $model): void
+    {
+        $changed = array_keys($model->getDirtyAttributes(['description_full', 'view_file']));
+        foreach ($changed ? CmsRevisionService::pageTexts() : [] as $texts) {
+            $texts->assertWrite($model, $changed);
+        }
     }
 
     public function treeResolve(array $arguments): array
@@ -45,7 +82,7 @@ class CmsTreeService extends AbstractCmsService
         if (!$tree) {
             throw new Exception('cms_tree not found.');
         }
-        return $this->treeData($tree, true);
+        return $this->card($tree);
     }
 
     public function treeCreate(array $arguments): array
@@ -59,6 +96,8 @@ class CmsTreeService extends AbstractCmsService
         $this->prepareRedirect($model, $arguments);
         $this->ensureRedirectTarget($model, (int)$parent->cms_site_id);
         $this->ensureViewFile($model, (int)$parent->cms_site_id);
+        $model->cms_site_id = $parent->cms_site_id;
+        $this->assertPageTexts($model);
         $model->active = $this->publishedValue($arguments, 'N');
         $transaction = CmsTree::getDb()->beginTransaction();
         try {
@@ -85,8 +124,16 @@ class CmsTreeService extends AbstractCmsService
         if (array_key_exists('publish', $arguments)) {
             $model->active = $this->publishedValue($arguments, $model->active);
         }
-        if (!$model->save()) {
-            throw new Exception($this->modelErrors($model));
+        $held = $this->holdPage($model);
+        try {
+            $this->assertPageTexts($model);
+            if (!$model->save()) {
+                throw new Exception($this->modelErrors($model));
+            }
+        } finally {
+            if ($held !== null) {
+                Revisions::instance()->release($held);
+            }
         }
         $this->saveProperties($model, $arguments);
         $model->refresh();

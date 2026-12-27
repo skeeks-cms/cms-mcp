@@ -595,6 +595,10 @@ only through `forManager()` of the OAuth employee.
   a component config without `class` breaks sites that do not install
   cms-mcp. Keyed entries; `null` switches one off. Their classes may
   implement cms-mcp interfaces because only cms-mcp loads them.
+- Pages made of something else than `description_full` come from another package: `params['cmsMcp']['pageTexts']['<name>']` is a class of
+  `tools\PageTextsInterface`. It adds to the answer of `cms_tree_get`, refuses a text nobody would see before `cms_tree_create`, `cms_tree_update`
+  and `cms_html_patch` save it (judged by the view the call leaves), and serves its own objects in `cms_html_patch` and `cms_revision_*`.
+  The administration and `cms_revision_restore` of the text itself are not refused; the answer of the return carries `warning`.
 - `change_set_id` says «only the draft». `McpComponent::execute()` checks it once for every tool, before it runs
   (`tools\ChangeSetArgument`): a tool whose schema does not name the argument refuses, so does an empty number, another spelling
   (`changeSetId`) and one put inside of another argument. Never skip this check for a tool and never add the argument to a schema of a
