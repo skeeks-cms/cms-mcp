@@ -112,6 +112,7 @@ class CmsSiteService extends AbstractCmsService
                 'is_active' => (bool)$theme->is_active,
                 'updated_at' => (int)$theme->updated_at,
             ],
+            'state' => 'published',
             'changed_settings' => array_keys($config),
             'changed_config' => $config ? $model->getAttributes(array_keys($config)) : [],
         ] + ($unset ? ['unset_settings' => $unset] : []);

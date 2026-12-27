@@ -47,6 +47,7 @@ class CmsRevisionService extends AbstractCmsService
         $result = $this->revisions()->replace($object, $field, $edits, $this->revisionArgument($arguments));
 
         return $this->changeData($result, $field) + [
+            'state' => 'published',
             'already_applied' => $result['repeated'],
             'message' => $result['repeated']
                 ? 'Эта же правка уже внесена вашим предыдущим вызовом, второй раз текст не изменён. Если замену нужно повторить, передайте revision из этого ответа.'

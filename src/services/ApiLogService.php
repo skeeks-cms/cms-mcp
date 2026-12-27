@@ -117,7 +117,7 @@ class ApiLogService
             'id', 'limit', 'offset', 'sort_by', 'sort_direction', 'executor_id',
             'created_by', 'updated_by', 'cms_project_id', 'cms_company_id',
             'cms_user_id', 'parent_cms_task_id', 'date_from', 'date_to',
-            'group_by', 'metric', 'confirm', 'publish',
+            'group_by', 'metric', 'confirm', 'publish', 'change_set_id',
         ];
         foreach ($safeScalars as $name) {
             if (array_key_exists($name, $arguments) && (is_scalar($arguments[$name]) || $arguments[$name] === null)) {

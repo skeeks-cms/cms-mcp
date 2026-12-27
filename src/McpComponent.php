@@ -3,6 +3,9 @@
 namespace skeeks\cms\mcp;
 
 use skeeks\cms\mcp\services\ApiLogService;
+use skeeks\cms\mcp\tools\ChangeSetArgument;
+use skeeks\cms\mcp\tools\ChangeSetsInterface;
+use skeeks\cms\mcp\tools\DraftTool;
 use skeeks\cms\mcp\tools\McpToolInterface;
 use skeeks\cms\mcp\tools\McpToolProviderInterface;
 use yii\base\Component;
@@ -27,8 +30,8 @@ class McpComponent extends Component
      * they add their classes to `Yii::$app->params[$paramsKey][<extension>]`
      * (inert when cms-mcp is not installed), keyed by a name a site can
      * switch off with null. Extensions: toolProviders, historySources,
-     * historyLogDescribers, overviewContributors, personalLinkPatterns
-     * (see extensions()).
+     * historyLogDescribers, overviewContributors, personalLinkPatterns,
+     * changeSets (see extensions()).
      */
     public $paramsKey = 'cmsMcp';
     /** @var array source name => config of a crm\HistorySourceInterface */
@@ -39,6 +42,8 @@ class McpComponent extends Component
     public $overviewContributors = [];
     /** @var array name => regular expression of a client's personal link, hidden in read results (crm\PersonalData::redactLinks()) */
     public $personalLinkPatterns = [];
+    /** @var array name => config of a tools\ChangeSetsInterface: tools that change a draft of a set instead of the site when the call has change_set_id */
+    public $changeSets = [];
     private $_extensionObjects = [];
     public $permissionName = CmsManager::PERMISSION_ADMIN_ACCESS;
     public $toolPermissions = [];
@@ -92,6 +97,11 @@ class McpComponent extends Component
             foreach ($provider->getTools() as $tool) { $this->addTool($result, $tool); }
         }
         foreach ($this->tools as $toolConfig) { $this->addTool($result, \Yii::createObject($toolConfig)); }
+        foreach ($this->extensionObjects('changeSets', ChangeSetsInterface::class) as $sets) {
+            foreach ($sets->draftTools() as $name => $properties) {
+                if (isset($result[$name])) { $result[$name] = new DraftTool($result[$name], $sets, $properties); }
+            }
+        }
         return $this->_tools = $result;
     }
 
@@ -256,6 +266,9 @@ class McpComponent extends Component
             if (!$this->canExecuteTool($tool)) {
                 throw new ForbiddenHttpException('The authorized CMS user has no permission to execute this tool.');
             }
+
+            // One check for every tool, those of other packages as well: a call meant for a draft never changes the site.
+            ChangeSetArgument::assertSupported($tool, $arguments);
 
             $result = $tool->execute($arguments);
             if ($this->enableApiLogging) {

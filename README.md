@@ -192,6 +192,7 @@ installed):
     'historySources' => ['mailing' => MailingHistorySource::class],         // crm\HistorySourceInterface
     'overviewContributors' => ['mailing' => MailingOverviewContributor::class], // crm\OverviewContributorInterface
     'personalLinkPatterns' => ['unsubscribe' => '~/\~unsub/~'],
+    'changeSets' => ['site-blocks' => DraftTools::class],                   // tools\ChangeSetsInterface
 ]],
 ```
 

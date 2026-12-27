@@ -112,7 +112,7 @@ try {
     }
     check($sites->themeGet(['id' => $active->id])['config'][$one] === 'b{}', 'refusals change nothing');
     $plain = $sites->themeUpdate(['id' => $active->id, 'config' => [$one => 'd{}']]);
-    check(array_keys($plain) === ['theme', 'changed_settings', 'changed_config'], 'the answer of the former calls is the same');
+    check(array_keys($plain) === ['theme', 'state', 'changed_settings', 'changed_config'] && $plain['state'] === 'published', 'the former keys and the state of the change');
     echo "OK: $checks checks (templates found: $found, not found: $lost)\n";
 } finally {
     $tx->rollBack();

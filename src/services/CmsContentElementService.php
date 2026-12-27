@@ -354,7 +354,7 @@ class CmsContentElementService extends AbstractCmsService
             throw $e;
         }
         $model->refresh();
-        return $this->elementData($model, true);
+        return ['state' => 'published'] + $this->elementData($model, true);
     }
 
     public function elementValidate(array $arguments): array

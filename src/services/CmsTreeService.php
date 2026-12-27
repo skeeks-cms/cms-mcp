@@ -90,7 +90,7 @@ class CmsTreeService extends AbstractCmsService
         }
         $this->saveProperties($model, $arguments);
         $model->refresh();
-        return $this->treeData($model, true);
+        return ['state' => 'published'] + $this->treeData($model, true);
     }
 
     public function treeValidate(array $arguments): array

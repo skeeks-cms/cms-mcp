@@ -239,6 +239,7 @@ Retry with the returned confirmation flag only after explicit approval.
 - `CmsTreeService`: sections, section types, properties, drafts and publication.
 - `CmsContentElementService`: content types, publications, content properties and their enum values.
 - `CmsRevisionService`: pieces of texts and their history over the core `siteRevisions`.
+- `tools\ChangeSetArgument`, `DraftTool`, `ChangeSetsInterface`: the argument `change_set_id` (below).
 - `CmsStorageFileService`: file lookup and multipart, URL or base64 upload.
 - `CmsSavedFilterService`: public SEO filter pages, exact selector resolution,
   consistency validation and duplicate-safe creation.
@@ -594,6 +595,14 @@ only through `forManager()` of the OAuth employee.
   a component config without `class` breaks sites that do not install
   cms-mcp. Keyed entries; `null` switches one off. Their classes may
   implement cms-mcp interfaces because only cms-mcp loads them.
+- `change_set_id` says «only the draft». `McpComponent::execute()` checks it once for every tool, before it runs
+  (`tools\ChangeSetArgument`): a tool whose schema does not name the argument refuses, so does an empty number, another spelling
+  (`changeSetId`) and one put inside of another argument. Never skip this check for a tool and never add the argument to a schema of a
+  tool that does not honour it. The change sets come from another package: `params['cmsMcp']['changeSets']['<name>']` is a class of
+  `tools\ChangeSetsInterface`; its `draftTools()` adds arguments to tools of this package (`DraftTool`) and its `execute()` runs instead
+  of them when the number is given. Without such a package no schema has the argument.
+  `cms_html_patch`, `cms_tree_update`, `cms_content_element_update` and `cms_theme_update` answer `state`: `published` or `draft`.
+  Scopes `cms.view.read` and `cms.view.write` belong to `skeeks/cms-site-blocks`. Test: `CHANGE_SET_TEST=local php tests/change-set-argument.php`.
 - Action tools of packages that mark what an AI client prepared read the
   client from the OAuth token of the running tool:
   `McpComponent::getCurrentAccessToken()` / `getCurrentClientName()` (set
