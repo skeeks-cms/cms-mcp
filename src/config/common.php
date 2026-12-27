@@ -4,7 +4,8 @@ $scopes = [
     'cms.site.read', 'cms.site.write', 'cms.site_contact.read', 'cms.site_contact.write', 'cms.theme.read', 'cms.theme.write', 'cms.settings.read', 'cms.settings.write',
     'cms.tree.read', 'cms.tree.write',
     // Templates of live blocks and change sets (skeeks/cms-site-blocks); without the package no tool asks for them.
-    'cms.view.read', 'cms.view.write',
+    // cms.view.script — scripts of templates, of the whole site and in drafts of texts: a separate grant.
+    'cms.view.read', 'cms.view.write', 'cms.view.script',
     'cms.content.read', 'cms.content.write',
     'cms.storage.read', 'cms.storage.write',
     'cms.saved_filter.read', 'cms.saved_filter.write',

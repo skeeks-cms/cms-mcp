@@ -602,7 +602,7 @@ only through `forManager()` of the OAuth employee.
   `tools\ChangeSetsInterface`; its `draftTools()` adds arguments to tools of this package (`DraftTool`) and its `execute()` runs instead
   of them when the number is given. Without such a package no schema has the argument.
   `cms_html_patch`, `cms_tree_update`, `cms_content_element_update` and `cms_theme_update` answer `state`: `published` or `draft`.
-  Scopes `cms.view.read` and `cms.view.write` belong to `skeeks/cms-site-blocks`. Test: `CHANGE_SET_TEST=local php tests/change-set-argument.php`.
+  Scopes `cms.view.read`, `cms.view.write` and `cms.view.script` (scripts: of a template, of the whole site, new ones in drafts of texts) belong to `skeeks/cms-site-blocks`. Test: `CHANGE_SET_TEST=local php tests/change-set-argument.php`.
 - Action tools of packages that mark what an AI client prepared read the
   client from the OAuth token of the running tool:
   `McpComponent::getCurrentAccessToken()` / `getCurrentClientName()` (set
