@@ -173,7 +173,8 @@ function Save-JsonCache($Value, [string]$Path) {
 }
 
 if (!$CredentialPath) {
-    $CredentialPath = Join-Path $env:USERPROFILE ('.codex\oauth\' + $Site + '-rest-api.json')
+    . (Join-Path $PSScriptRoot 'skeeks-rest-path.ps1')
+    $CredentialPath = Get-SkeeksRestProfilePath $Site
 }
 $CredentialPath = [IO.Path]::GetFullPath($CredentialPath)
 
@@ -261,7 +262,7 @@ try {
 $resourceRoot = ([string]$store.resource).TrimEnd('/')
 $siteKey = ([string]$resourceUri.Host).ToLowerInvariant() -replace '[^a-z0-9.-]', '_'
 if (!$CachePath) {
-    $CachePath = Join-Path $env:USERPROFILE ('.codex\cache\skeeks-cms\' + $siteKey + '\tools-' + $credentialHash.Substring(0, 16) + '.json')
+    $CachePath = Join-Path $env:USERPROFILE ('.skeeks\cache\skeeks-cms\' + $siteKey + '\tools-' + $credentialHash.Substring(0, 16) + '.json')
 }
 $CachePath = [IO.Path]::GetFullPath($CachePath)
 $method = 'GET'

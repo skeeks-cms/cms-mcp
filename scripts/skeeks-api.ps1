@@ -88,9 +88,11 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false, $true)
 function Find-ProjectProfile([string]$StartPath) {
     $directory = [IO.DirectoryInfo][IO.Path]::GetFullPath($StartPath)
     while ($directory) {
-        $candidate = Join-Path $directory.FullName '.codex\skeeks.json'
-        if (Test-Path -LiteralPath $candidate) {
-            return $candidate
+        foreach ($relative in '.skeeks\skeeks.json', '.codex\skeeks.json') {
+            $candidate = Join-Path $directory.FullName $relative
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                return $candidate
+            }
         }
         $directory = $directory.Parent
     }
@@ -372,7 +374,7 @@ try {
         }
     } elseif ($Operation -eq 'site.info' -and $data -is [Collections.IDictionary]) {
         $result['response']['data'] = Select-CompactFields $data @('id', 'name', 'work_time', 'image_id', 'favicon_storage_file_id', 'logo', 'favicon', 'main_domain', 'url')
-        $result['response']['data']['response_mode'] = 'compact'
+        $result['response']['data'] | Add-Member -NotePropertyName response_mode -NotePropertyValue 'compact'
     }
 
     $result | ConvertTo-Json -Depth 30

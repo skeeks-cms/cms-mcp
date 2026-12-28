@@ -53,7 +53,8 @@ and `tools_revision`. Network requests time out after 120 seconds by default;
 use `-RequestTimeoutSeconds <seconds>` to change the limit or `0` to disable it.
 
 For common AI workflows, call the intent-oriented fast client directly. It
-uses `.codex/skeeks.json` from the current project when present and does not
+uses the nearest project profile (`.skeeks/skeeks.json`, with
+`.codex/skeeks.json` as a fallback in the same directory) and does not
 download the tool catalog before known operations:
 
 ```powershell
