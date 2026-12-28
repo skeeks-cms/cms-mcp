@@ -21,8 +21,8 @@ class RevisionToolProvider extends Component implements McpToolProviderInterface
             'description' => 'Раздел и запись: description_full, description_short. Тема: header_custom_html — своя шапка, footer_custom_html — свой подвал, css_code — стили.'];
         $patched = $object;
         $history = $field;
-        $history['enum'][] = 'view_file';
-        $history['description'] .= ' view_file — вид страницы раздела, если его история ведётся.';
+        $history['enum'] = array_merge($history['enum'], ['view_file', 'meta_title', 'meta_description']);
+        $history['description'] .= ' view_file — вид страницы раздела, meta_title и meta_description — заголовок и описание страницы, если их история ведётся: revisions в cms_tree_get и cms_content_element_get называет эти поля.';
         $own = [];
         foreach (CmsRevisionService::pageTexts() as $texts) {
             foreach ($texts->objects() as $name => $about) {
