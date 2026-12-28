@@ -433,14 +433,18 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
         $list = ['cms_site_id' => ['type' => 'integer', 'description' => 'По умолчанию текущий сайт.'], 'id' => ['type' => ['integer', 'array'], 'items' => ['type' => 'integer']], 'q' => ['type' => 'string'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0]];
         $properties = ['id' => ['type' => 'integer'], 'cms_site_id' => ['type' => 'integer', 'description' => 'По умолчанию текущий сайт.'], 'attributes' => ['type' => 'object']];
         $required = [];
+        $shown = ['type' => ['boolean', 'integer'], 'description' => 'Показывать на сайте. false скрывает запись от посетителей везде: в шапке, подвале, контактах, блоках и микроразметке. Удаления нет: ненужное скрывают.'];
         if ($kind === 'phone' || $kind === 'email') {
-            $properties += ['value' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'priority' => ['type' => 'integer']];
+            $properties += ['value' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'priority' => ['type' => 'integer'], 'is_active' => $shown];
+            $list['is_active'] = ['type' => ['boolean', 'integer']];
             $required = ['value'];
         } elseif ($kind === 'address') {
-            $properties += ['value' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'latitude' => ['type' => 'number'], 'longitude' => ['type' => 'number'], 'work_time' => ['type' => ['object', 'array', 'string', 'null']], 'cms_image_id' => ['type' => ['integer', 'null']], 'priority' => ['type' => 'integer']];
-            $required = ['value', 'latitude', 'longitude'];
+            $properties += ['value' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'latitude' => ['type' => ['number', 'null'], 'description' => 'Точка на карте, вместе с longitude. Не знаете точно — не указывайте: адрес будет на сайте, а на карте его не будет.'], 'longitude' => ['type' => ['number', 'null']], 'work_time' => ['type' => ['object', 'array', 'string', 'null']], 'cms_image_id' => ['type' => ['integer', 'null']], 'priority' => ['type' => 'integer'], 'is_active' => $shown];
+            $list['is_active'] = ['type' => ['boolean', 'integer']];
+            $required = ['value'];
         } elseif ($kind === 'social') {
-            $properties += ['social_type' => ['type' => 'string', 'description' => 'Получите допустимые значения через cms_site_social_type_list.'], 'url' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'priority' => ['type' => 'integer']];
+            $properties += ['social_type' => ['type' => 'string', 'description' => 'Получите допустимые значения через cms_site_social_type_list.'], 'url' => ['type' => 'string'], 'name' => ['type' => ['string', 'null']], 'priority' => ['type' => 'integer'], 'is_active' => $shown];
+            $list['is_active'] = ['type' => ['boolean', 'integer']];
             $list['social_type'] = ['type' => ['string', 'array'], 'items' => ['type' => 'string']];
             $required = ['social_type', 'url'];
         } elseif ($kind === 'domain') {

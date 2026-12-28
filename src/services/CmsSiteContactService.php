@@ -65,6 +65,7 @@ class CmsSiteContactService extends AbstractCmsService
     protected function contactList(string $class, array $arguments): array
     {
         $site = $this->findSite($arguments);
+        $arguments = $this->visibility($class, $arguments);
         $query = $class::find()->andWhere([$class::tableName().'.cms_site_id' => (int)$site->id]);
         $this->applyFilters($query, $class, $arguments, $this->filterAttributes($class));
         $this->applySearch($query, $class, $arguments, $this->searchAttributes($class));
@@ -87,6 +88,7 @@ class CmsSiteContactService extends AbstractCmsService
         $model = new $class();
         $model->loadDefaultValues();
         $model->cms_site_id = (int)$site->id;
+        $arguments = $this->visibility($class, $arguments);
         $this->applyWritable($model, $arguments, $this->writableAttributes($class));
         $this->save($model, $this->modelLabel($class).' validation failed');
         return $this->contactData($model);
@@ -95,9 +97,31 @@ class CmsSiteContactService extends AbstractCmsService
     protected function contactUpdate(string $class, array $arguments): array
     {
         $model = $this->findContact($class, $arguments);
+        $arguments = $this->visibility($class, $arguments);
         $this->applyWritable($model, $arguments, $this->writableAttributes($class));
         $this->save($model, $this->modelLabel($class).' validation failed');
         return $this->contactData($model);
+    }
+
+    /** is_active приходит числом или да/нет. Ядро, которое скрывать контакты не умеет, — отказ, а не молчаливое «сохранено». */
+    protected function visibility(string $class, array $arguments): array
+    {
+        if ($class === CmsSiteDomain::class) {
+            return $arguments;
+        }
+        $source = array_merge($arguments, (array)($arguments['attributes'] ?? []));
+        if (!array_key_exists('is_active', $source)) {
+            return $arguments;
+        }
+        if (!$class::getTableSchema()->getColumn('is_active')) {
+            throw new Exception('Скрывать контакты умеет skeeks/cms новее 6.4.9.113 с применённой миграцией. Ничего не изменено.');
+        }
+        unset($arguments['attributes']['is_active']);
+        if (is_string($source['is_active']) && in_array(strtolower($source['is_active']), ['true', 'false'], true)) {
+            $source['is_active'] = strtolower($source['is_active']) === 'true';
+        }
+        $arguments['is_active'] = is_bool($source['is_active']) ? (int)$source['is_active'] : $source['is_active'];
+        return $arguments;
     }
 
     protected function findContact(string $class, array $arguments): ActiveRecord
@@ -172,13 +196,13 @@ class CmsSiteContactService extends AbstractCmsService
     protected function writableAttributes(string $class): array
     {
         if ($class === CmsSitePhone::class || $class === CmsSiteEmail::class) {
-            return ['value', 'name', 'priority'];
+            return ['value', 'name', 'priority', 'is_active'];
         }
         if ($class === CmsSiteAddress::class) {
-            return ['value', 'name', 'latitude', 'longitude', 'work_time', 'cms_image_id', 'priority'];
+            return ['value', 'name', 'latitude', 'longitude', 'work_time', 'cms_image_id', 'priority', 'is_active'];
         }
         if ($class === CmsSiteSocial::class) {
-            return ['social_type', 'url', 'name', 'priority'];
+            return ['social_type', 'url', 'name', 'priority', 'is_active'];
         }
         if ($class === CmsSiteDomain::class) {
             return ['domain', 'is_main', 'is_https'];
@@ -189,12 +213,12 @@ class CmsSiteContactService extends AbstractCmsService
     protected function filterAttributes(string $class): array
     {
         if ($class === CmsSiteSocial::class) {
-            return ['id', 'social_type'];
+            return ['id', 'social_type', 'is_active'];
         }
         if ($class === CmsSiteDomain::class) {
             return ['id', 'domain', 'is_main', 'is_https'];
         }
-        return ['id'];
+        return ['id', 'is_active'];
     }
 
     protected function searchAttributes(string $class): array
