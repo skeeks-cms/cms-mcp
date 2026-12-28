@@ -150,8 +150,41 @@ abstract class AbstractCmsService extends Component
         return ['items' => $items, 'total' => count($items)];
     }
 
+    /**
+     * Порядок, при котором страницы списка не повторяют и не пропускают записи: последним ключом стоит номер. Без него база расставляет записи
+     * с одинаковыми значениями как придётся, и на каждой странице по-своему.
+     */
+    protected function stableOrder($query)
+    {
+        if (!$query instanceof ActiveQuery) {
+            return $query;
+        }
+        $class = $query->modelClass;
+        $keys = $class::primaryKey();
+        if (count($keys) !== 1) {
+            return $query;
+        }
+        $table = $class::tableName();
+        $alias = $table;
+        foreach ((array)$query->from as $name => $source) {
+            $alias = is_string($name) ? $name : (is_string($source) ? $source : $table);
+            break;
+        }
+        $plain = static function (string $name): string { return str_replace(['`', '"', '[[', ']]', '{{', '}}', '%'], '', $name); };
+        $own = array_map($plain, [$keys[0], $alias.'.'.$keys[0], $table.'.'.$keys[0]]);
+        $direction = SORT_ASC;
+        foreach ((array)$query->orderBy as $column => $order) {
+            if (is_string($column) && in_array($plain($column), $own, true)) {
+                return $query;
+            }
+            $direction = $order === SORT_DESC ? SORT_DESC : SORT_ASC;
+        }
+        return $query->addOrderBy([$alias.'.'.$keys[0] => $direction]);
+    }
+
     protected function page($query, array $arguments, callable $serializer = null, array $telemetry = []): array
     {
+        $query = $this->stableOrder($query);
         $limit = max(1, min(100, (int)($arguments['limit'] ?? 50)));
         $offset = max(0, (int)($arguments['offset'] ?? 0));
         $serializer = $serializer ?: [$this, 'recordData'];
