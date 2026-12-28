@@ -94,6 +94,11 @@ per-row result) and `cms_content_property_enum_update`. There are no delete
 tools. Run `CONTENT_PROPERTIES_TEST=local php tests/content-properties.php`
 against a local site only; all changes are rolled back.
 
+Properties of sections (administration «Типы разделов → Свойства») are written the same way: `cms_tree_type_property_create` with `name`,
+`component` and `tree_type_ids`, `cms_tree_type_property_update`, and list variants through `cms_tree_type_property_enum_*`. They have no
+site: a property belongs to the whole installation. For example, a short name for menus is a text property `short_name`; its value is set by
+`cms_tree_update` in `properties`.
+
 `cms_saved_filter_*` manages the public SEO landing pages shown in
 `/cms/admin-cms-saved-filter`; these are not personal admin-grid presets. Each
 record belongs to a site and section and uses exactly one selector: a content

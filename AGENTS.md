@@ -331,6 +331,13 @@ of truth is MCP `tools/list`.
   the update reports it in `warnings`.
 - Tree: `cms_tree_list`, `cms_tree_get`, `cms_tree_resolve`, `cms_tree_create`, `cms_tree_update`, `cms_tree_validate`.
 - Tree types: `cms_tree_type_list`, `cms_tree_type_get`, `cms_tree_type_property_list`.
+- Properties of sections: `cms_tree_type_property_get`, `cms_tree_type_property_create`, `cms_tree_type_property_update`,
+  `cms_tree_type_property_enum_list`, `cms_tree_type_property_enum_get`, `cms_tree_type_property_enum_create`,
+  `cms_tree_type_property_enum_create_batch`, `cms_tree_type_property_enum_update`. The structure is written by the shared trait
+  `services/PropertyStructure`, the same as for content properties, under `cms.tree.write` and the administrator role. A property has no
+  site: it belongs to the whole installation. `tree_type_ids` are required on create and replace the bindings; the code is unique in the
+  installation (the rule of the model). No delete tools: a property is switched off.
+  Test: `TREE_PROPERTIES_TEST=local php tests/tree-properties.php`.
 - Content: `cms_content_type_list`, `cms_content_type_get`, `cms_content_list`, `cms_content_get`, compact `cms_content_property_list`, targeted `cms_content_property_get` and paginated `cms_content_property_enum_list`.
 - Content properties: `cms_content_property_component_list`,
   `cms_content_property_create`, `cms_content_property_update`,

@@ -18,6 +18,8 @@ use yii\db\ActiveQuery;
 
 class CmsContentElementService extends AbstractCmsService
 {
+    use PropertyStructure;
+
     /** Поля характеристики, которые редактирует администрирование (сайт и служебные флаги бренда/страны — нет) */
     protected $propertyWritable = [
         'name', 'code', 'priority', 'hint', 'is_active', 'is_required', 'component',
@@ -265,25 +267,9 @@ class CmsContentElementService extends AbstractCmsService
         $this->assertPropertyManager();
         $property = $this->findSiteContentProperty(['id' => $arguments['property_id'] ?? 0, 'cms_site_id' => $arguments['cms_site_id'] ?? null]);
         $this->assertListContentProperty($property);
-        $items = array_values((array)($arguments['items'] ?? []));
-        if (!$items || count($items) > 100) {
-            throw new Exception('items must contain between 1 and 100 enum values.');
-        }
-        $results = [];
-        $counts = ['created' => 0, 'existing' => 0, 'error' => 0];
-        foreach ($items as $index => $item) {
-            $item = is_array($item) ? $item : ['value' => $item];
-            try {
-                $enum = $this->createContentPropertyEnum($property, $item);
-                $status = $enum['created'] ? 'created' : 'existing';
-                $results[] = ['index' => $index, 'status' => $status, 'enum' => $enum];
-            } catch (\Throwable $e) {
-                $status = 'error';
-                $results[] = ['index' => $index, 'status' => $status, 'value' => isset($item['value']) ? (string)$item['value'] : null, 'error' => $e->getMessage()];
-            }
-            $counts[$status]++;
-        }
-        return ['property_id' => (int)$property->id, 'counts' => $counts, 'items' => $results];
+        return $this->createEnumBatch((int)$property->id, $arguments, function (array $item) use ($property) {
+            return $this->createContentPropertyEnum($property, $item);
+        });
     }
 
     public function contentPropertyEnumUpdate(array $arguments): array
@@ -630,30 +616,7 @@ class CmsContentElementService extends AbstractCmsService
                 $source[$attribute] = $source[$attribute] ? 1 : 0;
             }
         }
-        $isNew = $model->isNewRecord;
-        $component = (string)($source['component'] ?? $model->component);
-        $componentChanged = !$isNew && array_key_exists('component', $source) && $component !== (string)$model->component;
-        if (!$component || !\Yii::$app->cms->hasRelatedHandler($component)) {
-            throw new Exception('Unknown property component. Read cms_content_property_component_list first.');
-        }
-        // Как в администрировании: тип списка с уже созданными вариантами не меняется
-        if ($componentChanged && $model->property_type === PropertyType::CODE_LIST
-            && \Yii::$app->cms->getRelatedHandler($component)->code !== PropertyType::CODE_LIST
-            && $model->getEnums()->exists()) {
-            throw new Exception('The list property already has enum values; its component can only be changed to another list component.');
-        }
-
-        $this->applyWritable($model, $source, $this->propertyWritable);
-        if ($isNew || $componentChanged || array_key_exists('component_settings', $source)) {
-            $settings = ($isNew || $componentChanged) ? [] : (array)$model->component_settings;
-            if (array_key_exists('component_settings', $source)) {
-                if (!is_array($source['component_settings'])) {
-                    throw new Exception('component_settings must be an object.');
-                }
-                $settings = array_merge($settings, $source['component_settings']);
-            }
-            $model->component_settings = $this->validatedPropertySettings($model, $component, $settings);
-        }
+        $this->applyPropertyStructure($model, $source, $this->propertyWritable);
         if (array_key_exists('content_ids', $source)) {
             $model->cmsContents = $this->propertyContentIds($source['content_ids']);
         }
@@ -670,7 +633,7 @@ class CmsContentElementService extends AbstractCmsService
             }
         }
 
-        $this->primePropertyHandler($model);
+        $this->primeHandler($model);
 
         $transaction = CmsContentProperty::getDb()->beginTransaction();
         try {
@@ -681,39 +644,6 @@ class CmsContentElementService extends AbstractCmsService
             throw $e;
         }
         return $this->contentPropertyFullData($model);
-    }
-
-    /**
-     * Настройки сохраняются как в администрировании: toArray() обработчика после load() и validate().
-     * Служебные ключи (тип, имя компонента, ссылка на свойство) задаёт сам обработчик.
-     */
-    protected function validatedPropertySettings(CmsContentProperty $property, string $component, array $settings): array
-    {
-        foreach (['id', 'code', 'name', 'property', 'activeForm', 'model'] as $key) {
-            unset($settings[$key]);
-        }
-        $handler = clone \Yii::$app->cms->getRelatedHandler($component);
-        $handler->property = $property;
-        $handler->load($settings, '');
-        if (!$handler->validate()) {
-            throw new Exception('Property component settings validation failed: '.$this->modelErrors($handler));
-        }
-        return $handler->toArray();
-    }
-
-    /**
-     * RelatedPropertyModel::_processBeforeSave() берёт property_type и is_multiple из $model->handler,
-     * но к этому моменту поведение Serialize уже превратило component_settings в строку, и обработчик,
-     * собранный впервые при сохранении, получает настройки по умолчанию (список — select, is_multiple=0).
-     * Администрирование обходит это тем, что читает handler до save. Здесь так же: сбросить кеш
-     * обработчика и собрать его заново из актуальных (ещё не сериализованных) настроек до записи.
-     */
-    protected function primePropertyHandler(CmsContentProperty $model): void
-    {
-        \Closure::bind(function () {
-            $this->_handler = null;
-        }, $model, get_class($model))();
-        $model->getHandler();
     }
 
     protected function propertyContentIds($value): array
@@ -768,14 +698,6 @@ class CmsContentElementService extends AbstractCmsService
     protected function mutateContentPropertyEnum(CmsContentPropertyEnum $model, array $arguments): array
     {
         $source = array_merge($arguments, (array)($arguments['attributes'] ?? []));
-        if (array_key_exists('default', $source) && !array_key_exists('def', $source)) {
-            $source['def'] = $source['default'] ? 'Y' : 'N';
-        } elseif (array_key_exists('def', $source) && is_bool($source['def'])) {
-            $source['def'] = $source['def'] ? 'Y' : 'N';
-        }
-        if (array_key_exists('value', $source)) {
-            $source['value'] = trim((string)$source['value']);
-        }
         if (array_key_exists('cms_image_id', $source) && $source['cms_image_id'] !== null) {
             // Только id уже загруженного файла: строку HasStorageFile принял бы за адрес и скачал
             $source['cms_image_id'] = (int)$source['cms_image_id'];
@@ -783,16 +705,7 @@ class CmsContentElementService extends AbstractCmsService
                 throw new Exception('cms_storage_file #'.$source['cms_image_id'].' not found; upload it with cms_storage_file_upload first.');
             }
         }
-        $this->applyWritable($model, $source, $this->propertyEnumWritable);
-        if ((string)$model->code === '') {
-            // Стандартный код варианта (md5 от rand(1, 10) и времени) повторяется при создании пачкой
-            $model->code = md5(random_bytes(16));
-        } elseif ($model->isAttributeChanged('code') && CmsContentPropertyEnum::find()
-                ->andWhere(['property_id' => $model->property_id, 'code' => $model->code])
-                ->andFilterWhere(['!=', 'id', $model->id])
-                ->exists()) {
-            throw new Exception('Enum code "'.$model->code.'" is already used by this property.');
-        }
+        $this->applyEnumStructure($model, $source, $this->propertyEnumWritable);
         return $this->contentPropertyEnumData($this->save($model, 'cms_content_property_enum validation failed'));
     }
 
@@ -801,12 +714,7 @@ class CmsContentElementService extends AbstractCmsService
      */
     protected function assertPropertyManager(): void
     {
-        if (!\Yii::$app->user->id) {
-            throw new Exception('OAuth CMS user is required.');
-        }
-        if (!\Yii::$app->user->can(CmsManager::PERMISSION_ROLE_ADMIN_ACCESS)) {
-            throw new Exception('Managing content properties requires the administrator role, as in administration.');
-        }
+        $this->assertStructureAdmin('content properties');
     }
 
     /**
@@ -849,9 +757,7 @@ class CmsContentElementService extends AbstractCmsService
 
     protected function assertListContentProperty(CmsContentProperty $property): void
     {
-        if ($property->property_type !== PropertyType::CODE_LIST) {
-            throw new Exception('Enum values are available only for a list property (property_type L).');
-        }
+        $this->assertListStructure($property);
     }
 
     public function elementData(CmsContentElement $element, bool $details = false): array

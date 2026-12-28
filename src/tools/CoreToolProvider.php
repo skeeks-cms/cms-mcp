@@ -6,6 +6,7 @@ use skeeks\cms\mcp\services\CmsComponentSettingsService;
 use skeeks\cms\mcp\services\CmsContentElementService;
 use skeeks\cms\mcp\services\CmsSiteService;
 use skeeks\cms\mcp\services\CmsStorageFileService;
+use skeeks\cms\mcp\services\CmsTreePropertyService;
 use skeeks\cms\mcp\services\CmsTreeService;
 use yii\base\Component;
 
@@ -14,12 +15,14 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
     public $siteServiceConfig = CmsSiteService::class;
     public $settingsServiceConfig = CmsComponentSettingsService::class;
     public $treeServiceConfig = CmsTreeService::class;
+    public $treePropertyServiceConfig = CmsTreePropertyService::class;
     public $contentServiceConfig = CmsContentElementService::class;
     public $storageServiceConfig = CmsStorageFileService::class;
 
     private $_siteService;
     private $_settingsService;
     private $_treeService;
+    private $_treePropertyService;
     private $_contentService;
     private $_storageService;
 
@@ -28,6 +31,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
         $site = $this->siteService();
         $settings = $this->settingsService();
         $tree = $this->treeService();
+        $treeProperty = $this->treePropertyService();
         $content = $this->contentService();
         $storage = $this->storageService();
 
@@ -69,6 +73,22 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_tree_type_list', 'Доступные типы разделов cms_tree_type.', 'cms.tree.read', [$tree, 'treeTypeList'], $this->listSchema()),
             $this->tool('cms_tree_type_get', 'Тип раздела и его дополнительные поля.', 'cms.tree.read', [$tree, 'treeTypeGet'], $this->idSchema()),
             $this->tool('cms_tree_type_property_list', 'Дополнительные поля типа раздела.', 'cms.tree.read', [$tree, 'treeTypePropertyList'], $this->objectSchema(['tree_type_id' => ['type' => 'integer']], ['tree_type_id'])),
+            $this->tool('cms_tree_type_property_get', 'Одно дополнительное поле разделов вместе с component_settings, привязкой tree_type_ids и числом вариантов enums_total.', 'cms.tree.read', [$treeProperty, 'propertyGet'], $this->idSchema()),
+            $this->tool('cms_tree_type_property_create', 'Создание дополнительного поля разделов, как «Настройки → Типы разделов → Свойства»; только администратор. Поле общее для всех сайтов установки. Сначала выберите component через cms_content_property_component_list и проверьте в cms_tree_type_property_list каждого типа, что такого поля ещё нет. Одно поле на несколько типов разделов — это несколько tree_type_ids, а не несколько полей: код на всей установке один. Значения раздела пишет cms_tree_update (properties).', 'cms.tree.write', [$treeProperty, 'propertyCreate'], $this->treePropertyMutationSchema()),
+            $this->tool('cms_tree_type_property_update', 'Частичное редактирование поля разделов; только администратор. tree_type_ids, если переданы, заменяют привязки целиком. Списку с вариантами нельзя сменить компонент на не-списочный. Удаления нет: ненужное поле выключают (is_active=false).', 'cms.tree.write', [$treeProperty, 'propertyUpdate'], $this->treePropertyMutationSchema(true)),
+            $this->tool('cms_tree_type_property_enum_list', 'Поиск и пагинация вариантов списочного поля разделов.', 'cms.tree.read', [$treeProperty, 'enumList'], $this->objectSchema([
+                'property_id' => ['type' => 'integer'],
+                'q' => ['type' => 'string'],
+                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+                'offset' => ['type' => 'integer', 'minimum' => 0],
+            ], ['property_id'])),
+            $this->tool('cms_tree_type_property_enum_get', 'Один вариант списочного поля разделов.', 'cms.tree.read', [$treeProperty, 'enumGet'], $this->idSchema()),
+            $this->tool('cms_tree_type_property_enum_create', 'Добавление варианта списочного поля разделов (property_type L); только администратор. Идемпотентно: при таком же значении (без учёта регистра) возвращает существующий вариант с created=false.', 'cms.tree.write', [$treeProperty, 'enumCreate'], $this->objectSchema(['property_id' => ['type' => 'integer']] + $this->treePropertyEnumFields(), ['property_id', 'value'])),
+            $this->tool('cms_tree_type_property_enum_create_batch', 'Добавление до 100 вариантов списочного поля разделов за один вызов с отдельным результатом по каждому (created, existing, error); только администратор.', 'cms.tree.write', [$treeProperty, 'enumCreateBatch'], $this->objectSchema([
+                'property_id' => ['type' => 'integer'],
+                'items' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => ['type' => ['string', 'object'], 'properties' => $this->treePropertyEnumFields()], 'description' => 'Строки-значения или объекты с полями варианта (value обязательно).'],
+            ], ['property_id', 'items'])),
+            $this->tool('cms_tree_type_property_enum_update', 'Редактирование варианта списочного поля разделов; только администратор.', 'cms.tree.write', [$treeProperty, 'enumUpdate'], $this->objectSchema(['id' => ['type' => 'integer']] + $this->treePropertyEnumFields(), ['id'])),
 
             $this->tool('cms_content_type_list', 'Группы типов контента cms_content_type.', 'cms.content.read', [$content, 'contentTypeList'], $this->listSchema()),
             $this->tool('cms_content_type_get', 'Карточка cms_content_type.', 'cms.content.read', [$content, 'contentTypeGet'], $this->idSchema()),
@@ -262,6 +282,29 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
         return $this->objectSchema($head + $this->contentPropertyEnumFields(), $update ? ['id'] : ['property_id', 'value']);
     }
 
+    protected function treePropertyMutationSchema(bool $update = false): array
+    {
+        $flag = ['type' => ['boolean', 'integer']];
+        $properties = [
+            'name' => ['type' => 'string'],
+            'code' => ['type' => 'string', 'description' => 'Латиница, цифры и _, первая — буква; в шаблонах — item.props.<code>. Уникален на всей установке. Без кода сгенерируется случайный.'],
+            'component' => ['type' => 'string', 'description' => 'id из cms_content_property_component_list, например skeeks\\cms\\relatedProperties\\propertyTypes\\PropertyTypeText. property_type и is_multiple вычисляет компонент.'],
+            'component_settings' => ['type' => 'object', 'description' => 'Настройки компонента (ключи default_settings каталога). При редактировании объединяются с текущими, при смене компонента — с его значениями по умолчанию.'],
+            'tree_type_ids' => ['type' => 'array', 'minItems' => 1, 'uniqueItems' => true, 'items' => ['type' => 'integer'], 'description' => 'cms_tree_type, у разделов которых есть это поле. При редактировании заменяет список.'],
+            'hint' => ['type' => 'string'],
+            'priority' => ['type' => 'integer', 'description' => 'Сортировка, меньше — выше; по умолчанию 500.'],
+            'is_active' => $flag,
+            'is_required' => $flag,
+            'cms_measure_code' => ['type' => ['string', 'null'], 'description' => 'Код единицы измерения из cms_measure.'],
+        ];
+        return $this->objectSchema(($update ? ['id' => ['type' => 'integer']] : []) + $properties, $update ? ['id'] : ['name', 'component', 'tree_type_ids']);
+    }
+
+    protected function treePropertyEnumFields(): array
+    {
+        return array_intersect_key($this->contentPropertyEnumFields(), array_flip(['value', 'code', 'priority', 'default']));
+    }
+
     protected function treeMutationSchema(array $required = []): array
     {
         $schema = $this->mutationSchema($required);
@@ -301,6 +344,14 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->_treeService = \Yii::createObject($this->treeServiceConfig);
         }
         return $this->_treeService;
+    }
+
+    protected function treePropertyService(): CmsTreePropertyService
+    {
+        if ($this->_treePropertyService === null) {
+            $this->_treePropertyService = \Yii::createObject($this->treePropertyServiceConfig);
+        }
+        return $this->_treePropertyService;
     }
 
     protected function contentService(): CmsContentElementService
