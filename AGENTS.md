@@ -205,6 +205,15 @@ preflight request.
 The canonical Windows OAuth/REST client is
 `scripts/skeeks-rest.ps1` in this package. Keep MCP/REST transport helpers here,
 not in `skeeks/cms`; the CMS skill may document and invoke this installed file.
+Keep the Windows scripts together. Both login and execution use
+`skeeks-rest-path.ps1`. An explicit `-CredentialPath` takes precedence.
+With the shared directory configured, the default is
+`%USERPROFILE%\.skeeks\oauth\rest\<host>-rest-api.json`.
+Existing profiles under `.codex\oauth` remain usable when the shared file
+is missing. Use one canonical path for requests and token refreshes.
+Project routing belongs in `.skeeks/skeeks.json` or the existing
+`.codex/skeeks.json`. Store no tokens in the project.
+
 For a site without a credential store, run
 `scripts/skeeks-rest-login.ps1 -Site <domain>` once. It owns dynamic client
 registration, PKCE S256, the loopback callback, browser launch and DPAPI storage;

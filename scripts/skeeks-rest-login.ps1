@@ -190,7 +190,8 @@ $origin = $originUri.GetLeftPart([UriPartial]::Authority).TrimEnd('/')
 $siteKey = $originUri.Host.ToLowerInvariant()
 
 if (!$CredentialPath) {
-    $CredentialPath = Join-Path $env:USERPROFILE ('.codex\oauth\' + $siteKey + '-rest-api.json')
+    . (Join-Path $PSScriptRoot 'skeeks-rest-path.ps1')
+    $CredentialPath = Get-SkeeksRestProfilePath $siteKey
 }
 $CredentialPath = [IO.Path]::GetFullPath($CredentialPath)
 $powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
