@@ -410,6 +410,9 @@ value first; upload an optional image separately; validate before writing. The
 create tool is idempotent for an exact section/selector duplicate and returns
 the existing record. There is no delete tool.
 
+Every list goes through `AbstractCmsService::page()`, which adds the primary key as the last sort key (`stableOrder()`): without it the database
+may repeat or lose rows between pages. A service that pages by itself must do the same. Test: `tests/list-pages.php`.
+
 `CrmToolProvider` is the source of truth for CRM tools. It exposes table-oriented
 `*_list`, `*_get`, `*_create`, `*_update` and selected `*_stats` tools for:
 

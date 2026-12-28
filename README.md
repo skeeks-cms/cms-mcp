@@ -113,7 +113,9 @@ work schedule; upload images through `cms_storage_file_upload` first.
 `cms_site_social_*` and `cms_site_domain_*` provide list/get/create/update
 operations scoped to the selected site. Use `cms_site_social_type_list` before
 choosing a social type. Setting `is_main` on a domain makes it the site's main
-domain. No contact or domain delete tools are exposed.
+domain. No contact or domain delete tools are exposed: `is_active: false` hides a
+phone, an email, an address or a social link from visitors everywhere, lists show
+both (`is_active` filters). An address needs no coordinates; give both or none.
 
 For dynamic forms, first call `form2_form_property_component_list`, then either
 assemble the form incrementally or use `form2_form_create_full` to create the
