@@ -47,7 +47,7 @@ class CrmToolProvider extends Component implements McpToolProviderInterface
         $workTime = \Yii::createObject($this->workTimeServiceConfig);
 
         $tools = [];
-        $tools[] = $this->tool('cms_site_info_get', 'Общая информация текущего или выбранного cms_site из admin-cms-site-info: название, логотип, favicon, рабочее время и основной домен.', 'cms.site.read', [$site, 'siteInfoGet'], $this->siteSelectorSchema());
+        $tools[] = $this->tool('cms_site_info_get', 'Общая информация текущего или выбранного cms_site из admin-cms-site-info: название, логотип, favicon, рабочее время и основной домен. favicon_note есть, только когда по адресу /favicon.ico виден не загруженный значок: покажите его пользователю.', 'cms.site.read', [$site, 'siteInfoGet'], $this->siteSelectorSchema());
         $tools[] = $this->tool('cms_site_update', 'Изменение названия, логотипа, favicon и рабочего времени cms_site. Сначала загрузите изображения и передайте ID файлов.', 'cms.site.write', [$site, 'siteUpdate'], $this->siteUpdateSchema());
         $tools = array_merge($tools, $this->crud('cms_site_phone', 'телефона сайта', 'cms.site_contact', $site, 'phone', null, $this->siteContactSchemas('phone')));
         $tools = array_merge($tools, $this->crud('cms_site_email', 'email сайта', 'cms.site_contact', $site, 'email', null, $this->siteContactSchemas('email')));

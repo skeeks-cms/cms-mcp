@@ -128,11 +128,14 @@ class CmsSiteContactService extends AbstractCmsService
 
     protected function siteData(CmsSite $site): array
     {
+        // Прежнее ядро этой подсказки не знает.
+        $note = method_exists($site, 'getFaviconNote') ? $site->getFaviconNote() : '';
+
         return array_merge($this->recordData($site), [
             'url' => $site->url,
             'logo' => $this->fileData($site->image),
             'favicon' => $this->fileData($site->favicon),
-        ]);
+        ] + ($note === '' ? [] : ['favicon_note' => $note]));
     }
 
     protected function contactData(ActiveRecord $model): array

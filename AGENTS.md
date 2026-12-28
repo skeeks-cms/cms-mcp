@@ -677,7 +677,9 @@ or regenerate a session id from the MCP controller.
 
 For `/cms/admin-cms-site-info`, use `cms_site_info_get` and `cms_site_update`.
 The editable fields are `name`, `image_id`, `favicon_storage_file_id` and
-`work_time`; upload logo/favicon through storage first. Site-contact and domain
+`work_time`; upload logo/favicon through storage first. `favicon_note` in the
+answer means the folder of the site has its own `favicon.ico`, and `/favicon.ico`
+shows that file, not the uploaded icon: tell the user, the API does not delete it. Site-contact and domain
 lists default to the current site, and get/update cannot cross to another site
 unless that site is explicitly selected. Domain creation and update validate a
 bare hostname; `is_main=true` demotes the previous main domain. Use
