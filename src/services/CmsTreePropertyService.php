@@ -134,6 +134,7 @@ class CmsTreePropertyService extends AbstractCmsService
         foreach (['id', 'name', 'code', 'priority', 'property_type', 'component', 'hint', 'is_required', 'is_active', 'is_multiple', 'cms_measure_code', 'component_settings'] as $field) {
             $data[$field] = $property->getAttribute($field);
         }
+        $data += $this->propertyHint($property);
         $data['tree_type_ids'] = $this->boundTypeIds($property);
         $data['enums_total'] = $property->property_type === PropertyType::CODE_LIST ? (int)$property->getEnums()->count() : 0;
         return $data;

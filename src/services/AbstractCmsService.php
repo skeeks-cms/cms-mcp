@@ -127,7 +127,14 @@ abstract class AbstractCmsService extends Component
     {
         $data = $this->recordData($property);
         $data['label'] = $property->name ?? ($property->code ?? null);
-        return $data;
+        return $data + $this->propertyHint($property);
+    }
+
+    /** Что это за поле и как задать значение — у видов, которые принёс другой пакет: RecordProperties. */
+    protected function propertyHint($property): array
+    {
+        $handler = $property instanceof \skeeks\cms\relatedProperties\models\RelatedPropertyModel ? $property->handler : null;
+        return $handler && method_exists($handler, 'getApiHint') ? ['value_hint' => $handler->getApiHint()] : [];
     }
 
     /**
@@ -145,7 +152,7 @@ abstract class AbstractCmsService extends Component
                 'value_type' => (string)$handler->code,
                 'is_multiple' => (bool)$handler->isMultiple,
                 'default_settings' => $handler->toArray(),
-            ];
+            ] + (method_exists($handler, 'getApiHint') ? ['value_hint' => $handler->getApiHint()] : []);
         }
         return ['items' => $items, 'total' => count($items)];
     }

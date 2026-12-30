@@ -19,6 +19,7 @@ use yii\db\ActiveQuery;
 class CmsContentElementService extends AbstractCmsService
 {
     use PropertyStructure;
+    use RecordProperties;
 
     /** Поля характеристики, которые редактирует администрирование (сайт и служебные флаги бренда/страны — нет) */
     protected $propertyWritable = [
@@ -307,10 +308,11 @@ class CmsContentElementService extends AbstractCmsService
         try {
             $this->apply($model, $arguments, $this->writableAttributes());
             $model->active = $this->publishedValue($arguments, 'N');
+            $this->assertRecordProperties($model, $arguments, true);
             if (!$model->save()) {
                 throw new Exception($this->modelErrors($model));
             }
-            $this->saveProperties($model, $arguments);
+            $this->saveRecordProperties($model, $arguments, true);
             $transaction->commit();
         } catch (\Throwable $e) {
             $transaction->rollBack();
@@ -330,10 +332,11 @@ class CmsContentElementService extends AbstractCmsService
             if (array_key_exists('publish', $arguments)) {
                 $model->active = $this->publishedValue($arguments, $model->active);
             }
+            $this->assertRecordProperties($model, $arguments, false);
             if (!$model->save()) {
                 throw new Exception($this->modelErrors($model));
             }
-            $this->saveProperties($model, $arguments);
+            $this->saveRecordProperties($model, $arguments, false);
             $transaction->commit();
         } catch (\Throwable $e) {
             $transaction->rollBack();
@@ -356,7 +359,7 @@ class CmsContentElementService extends AbstractCmsService
         }
         $this->apply($model, $arguments, $this->writableAttributes());
         $valid = $model->validate();
-        $propertyErrors = $this->validateProperties($model, $arguments);
+        $propertyErrors = $this->recordPropertyErrors($model, $arguments, $model->isNewRecord);
         return [
             'valid' => $valid && !$propertyErrors,
             'errors' => $model->errors,
@@ -579,6 +582,7 @@ class CmsContentElementService extends AbstractCmsService
             if ($property->hasAttribute($field)) { $data[$field] = $property->getAttribute($field); }
         }
         $data['label'] = $property->name ?: $property->code;
+        $data += $this->propertyHint($property);
         if ($includeSettings && $property->hasAttribute('component_settings')) {
             $data['component_settings'] = $property->getAttribute('component_settings');
         }

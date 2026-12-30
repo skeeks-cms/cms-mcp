@@ -10,6 +10,8 @@ use yii\base\UserException;
 
 class CmsTreeService extends AbstractCmsService
 {
+    use RecordProperties;
+
     public function treeList(array $arguments): array
     {
         $query = CmsTree::find();
@@ -99,12 +101,15 @@ class CmsTreeService extends AbstractCmsService
         $model->cms_site_id = $parent->cms_site_id;
         $this->assertPageTexts($model);
         $model->active = $this->publishedValue($arguments, 'N');
+        // Тип, который раздел получил бы при сохранении: от него зависят поля.
+        $model->tree_type_id = $model->tree_type_id ?: $this->defaultTypeId($parent);
+        $this->assertRecordProperties($model, $arguments, true);
         $transaction = CmsTree::getDb()->beginTransaction();
         try {
             if (!$model->appendTo($parent)->save()) {
                 throw new Exception($this->modelErrors($model));
             }
-            $this->saveProperties($model, $arguments);
+            $this->saveRecordProperties($model, $arguments, true);
             $transaction->commit();
         } catch (\Throwable $e) {
             $transaction->rollBack();
@@ -124,6 +129,7 @@ class CmsTreeService extends AbstractCmsService
         if (array_key_exists('publish', $arguments)) {
             $model->active = $this->publishedValue($arguments, $model->active);
         }
+        $this->assertRecordProperties($model, $arguments, false);
         $held = $this->holdPage($model);
         try {
             $this->assertPageTexts($model);
@@ -135,7 +141,7 @@ class CmsTreeService extends AbstractCmsService
                 Revisions::instance()->release($held);
             }
         }
-        $this->saveProperties($model, $arguments);
+        $this->saveRecordProperties($model, $arguments, false);
         $model->refresh();
         return ['state' => 'published'] + $this->treeData($model, true);
     }
@@ -155,13 +161,31 @@ class CmsTreeService extends AbstractCmsService
             $model->addError('view_file', $viewError);
             $valid = false;
         }
-        $propertyErrors = $this->validateProperties($model, $arguments);
+        $propertyErrors = $this->recordPropertyErrors($this->typed($model, $parent), $arguments, $model->isNewRecord);
         return [
             'valid' => $valid && !$propertyErrors,
             'errors' => $model->errors,
             'property_errors' => $propertyErrors,
             'tree_type_id' => $model->tree_type_id,
         ];
+    }
+
+    /** Как в Tree::beforeSave: по родителю, а без него — первый тип. */
+    private function defaultTypeId(?CmsTree $parent): ?int
+    {
+        if ($parent && $parent->treeType) {
+            return (int)($parent->treeType->defaultChildrenTreeType ? $parent->treeType->defaultChildrenTreeType->id : $parent->tree_type_id);
+        }
+        return (int)CmsTreeType::find()->select('id')->orderBy(['priority' => SORT_ASC])->limit(1)->scalar() ?: null;
+    }
+
+    /** Новый раздел с типом, который он получит: сама проверка отвечает о переданном. */
+    private function typed(CmsTree $model, ?CmsTree $parent): CmsTree
+    {
+        if (!$model->isNewRecord || $model->tree_type_id) {
+            return $model;
+        }
+        return new CmsTree(['tree_type_id' => $this->defaultTypeId($parent)]);
     }
 
     public function treeTypeList(array $arguments): array
