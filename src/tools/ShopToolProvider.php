@@ -6,6 +6,7 @@ use skeeks\cms\mcp\services\ShopCatalogReferenceService;
 use skeeks\cms\mcp\services\ShopOrderService;
 use skeeks\cms\mcp\services\ShopPricingService;
 use skeeks\cms\mcp\services\ShopProductService;
+use skeeks\cms\mcp\services\ShopSettingsService;
 use skeeks\cms\mcp\services\ShopStoreMovementService;
 use skeeks\cms\mcp\services\ShopStoreService;
 use yii\base\Component;
@@ -18,6 +19,7 @@ class ShopToolProvider extends Component implements McpToolProviderInterface
     public $storeServiceConfig=ShopStoreService::class;
     public $movementServiceConfig=ShopStoreMovementService::class;
     public $referenceServiceConfig=ShopCatalogReferenceService::class;
+    public $settingsServiceConfig=ShopSettingsService::class;
 
     public function getTools(): array
     {
@@ -61,8 +63,52 @@ class ShopToolProvider extends Component implements McpToolProviderInterface
         $tools=array_merge($tools,$this->crud('shop_collection','коллекций','cms.shop.catalog_reference',$reference,'collection'));
         $tools[]=$this->tool('shop_collection_search','Поиск коллекций. Эквивалент shop_collection_list с параметром q; добавлен как однозначный инструмент для ИИ-клиентов.','cms.shop.catalog_reference.read',[$reference,'collectionList'],$this->listSchema());
         $tools=array_merge($tools,$this->crud('shop_collection_sticker','стикеров коллекций','cms.shop.catalog_reference',$reference,'sticker'));
-        return $tools;
+        return array_merge($tools,$this->settingsTools());
     }
+
+    /** Настройки магазина, доставка и оплата: одно чтение и одно изменение. */
+    protected function settingsTools(): array
+    {
+        $service=\Yii::createObject($this->settingsServiceConfig);
+        return [
+            $this->tool('shop_settings_get','Настройки магазина этого сайта, способы доставки и оплаты: что стоит сейчас, что значит каждое поле и что можно передать, плюс warnings — что мешает покупателю оформить заказ. Только администратор. Ключи и пароли служб не отдаются: видно лишь, заполнены ли они. Режим коллекций включается у раздела: cms_tree_update, attributes.shop_has_collections.','cms.shop.settings.read',[$service,'settingsGet'],$this->closed([])),
+            $this->tool('shop_settings_update','Изменить настройки магазина, способы оплаты и доставки одним вызовом: сохраняется всё или ничего. Только администратор. Передавайте лишь то, что меняется. Типовой магазин: {"settings":{"order_required_fields":["phone","first_name"]},"pay_systems":[{"name":"Оплата при получении"}],"deliveries":[{"name":"Самовывоз","handler":"pickup"},{"name":"Курьер","handler":"simple","price":300,"pay_systems":["Оплата при получении"]}]}. Для самовывоза нужен склад с адресом: shop_store_create. Удаления нет: лишнее выключают (is_active: false). Ключи и пароли служб не принимаются, их вписывает сотрудник в администрировании.','cms.shop.settings.write',[$service,'settingsUpdate'],$this->settingsUpdateSchema()),
+        ];
+    }
+
+    protected function settingsUpdateSchema(): array
+    {
+        $types=['bool'=>['type'=>'boolean'],'money'=>['type'=>'number','minimum'=>0],'emails'=>['type'=>'array','items'=>['type'=>'string']],'properties'=>['type'=>'array','items'=>['type'=>['integer','string']]],'tree'=>['type'=>['integer','null']]];
+        $settings=[];
+        foreach(ShopSettingsService::SETTINGS as $name=>$about){
+            $schema=$types[$about[0]]??($about[0]==='fields'?['type'=>'array','minItems'=>1,'items'=>['type'=>'string','enum'=>array_keys($about[3])]]:['type'=>is_int(array_keys($about[3])[0])?'integer':'string','enum'=>array_keys($about[3])]);
+            $allowed='';
+            foreach($about[3]??[] as $value=>$title){$allowed.=($allowed?', ':' ').$value.' — '.$title;}
+            $settings[$name]=$schema+['description'=>$about[1].'. '.$about[2].$allowed];
+        }
+        $item=[
+            'id'=>['type'=>'integer','description'=>'Изменить этот способ. Без id создаётся новый.'],
+            'name'=>['type'=>'string','description'=>'Название для покупателя; у нового обязательно. Второй с таким же названием не создаётся.'],
+            'description'=>['type'=>'string','description'=>'Пояснение на странице заказа, можно HTML; скрипты убираются.'],
+            'is_active'=>['type'=>'boolean','description'=>'Показывать покупателю; новый включён сразу. Способ, которому не хватает ключей, включить нельзя.'],
+            'priority'=>['type'=>'integer','description'=>'Порядок: меньше — выше. Новые встают в конец.'],
+        ];
+        $handler=static function(string $about):array{return ['handler'=>['type'=>['string','null'],'description'=>$about],'handler_settings'=>['type'=>'object','description'=>'Настройки обработчика, кроме ключей; какие есть — shop_settings_get, handlers.']];};
+        $list=function(array $properties,string $about):array{return ['type'=>'array','maxItems'=>ShopSettingsService::MAX_ITEMS,'description'=>$about,'items'=>$this->closed($properties)];};
+        return $this->closed([
+            'settings'=>['description'=>'Настройки сайта; не переданные не меняются.']+$this->closed($settings),
+            'pay_systems'=>$list($item+$handler('Платёжная служба из handlers. null — без неё: наличные, оплата при получении.'),'Способы оплаты: новые и изменения.'),
+            'deliveries'=>$list($item+$handler('pickup — выбор пункта выдачи (самовывоз), simple — адрес покупателя (курьер), служба доставки из handlers или null — без формы.')+[
+                'price'=>['type'=>'number','minimum'=>0,'description'=>'Стоимость; 0 — бесплатно.'],
+                'currency_code'=>['type'=>'string','description'=>'По умолчанию валюта сайта.'],
+                'free_price_from'=>['type'=>'number','minimum'=>0,'description'=>'Бесплатно, если товаров больше чем на эту сумму; 0 — такого правила нет.'],
+                'pay_systems'=>['type'=>'array','items'=>['type'=>['integer','string']],'description'=>'С какими способами оплаты сочетается: id или названия, можно только что созданные этим же вызовом. Заменяет список; пустой — со всеми.'],
+            ],'Способы доставки: новые и изменения.'),
+            'dry_run'=>['type'=>'boolean','description'=>'true — только проверить: ответ и отказы те же, ничего не сохраняется.'],
+        ]);
+    }
+
+    protected function closed(array $properties): array{return ['type'=>'object','properties'=>$properties?:new \stdClass(),'additionalProperties'=>false];}
 
     protected function crud(string $prefix,string $label,string $scope,$service,string $method,string $stats=null,array $listSchema=null): array { $r=[$this->tool($prefix.'_list','Список, поиск и фильтрация '.$label.'.',$scope.'.read',[$service,$method.'List'],$listSchema?:$this->listSchema()),$this->tool($prefix.'_get','Получение '.$label.' по id.',$scope.'.read',[$service,$method.'Get'],$this->idSchema()),$this->tool($prefix.'_create','Создание '.$label.' от текущего OAuth-пользователя.',$scope.'.write',[$service,$method.'Create'],$this->mutation()),$this->tool($prefix.'_update','Редактирование '.$label.'. Системные поля авторства из MCP не принимаются.',$scope.'.write',[$service,$method.'Update'],$this->mutation(['id']))];if($stats){$r[]=$this->tool($prefix.'_stats','Статистические срезы для '.$label.'.',$scope.'.read',[$service,$stats],$this->statsSchema());}return $r; }
     protected function tool(string $name,string $description,string $scope,$callback,array $schema): CallbackTool{return new CallbackTool(['name'=>$name,'description'=>$description,'requiredScope'=>$scope,'callback'=>$callback,'inputSchema'=>$schema]);}

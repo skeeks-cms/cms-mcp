@@ -25,6 +25,8 @@ $scopes = [
     'cms.shop.pricing.read', 'cms.shop.pricing.write',
     'cms.shop.store.read', 'cms.shop.store.write', 'cms.shop.inventory.read', 'cms.shop.inventory.write',
     'cms.shop.catalog_reference.read', 'cms.shop.catalog_reference.write',
+    // Settings of the shop, deliveries and ways of payment: a grant of its own, no earlier key has it.
+    'cms.shop.settings.read', 'cms.shop.settings.write',
 ];
 
 return [
