@@ -67,7 +67,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_tree_list', 'Список разделов cms_tree с фильтрами.', 'cms.tree.read', [$tree, 'treeList'], $this->listSchema(['cms_site_id' => ['type' => 'integer'], 'pid' => ['type' => 'integer'], 'tree_type_id' => ['type' => 'integer'], 'active' => ['type' => 'string']])),
             $this->tool('cms_tree_get', 'Карточка раздела cms_tree, URL и дополнительные поля.', 'cms.tree.read', [$tree, 'treeGet'], $this->idSchema()),
             $this->tool('cms_tree_resolve', 'Поиск раздела по id, URL-пути или коду.', 'cms.tree.read', [$tree, 'treeResolve'], $this->objectSchema(['id' => ['type' => 'integer'], 'path' => ['type' => 'string'], 'code' => ['type' => 'string'], 'cms_site_id' => ['type' => 'integer']])),
-            $this->tool('cms_tree_create', 'Создание дочернего раздела cms_tree в черновике.', 'cms.tree.write', [$tree, 'treeCreate'], $this->treeMutationSchema(['parent_id', 'name'])),
+            $this->tool('cms_tree_create', 'Создание дочернего раздела cms_tree в черновике. Обязательные поля типа раздела передаются сразу в properties.', 'cms.tree.write', [$tree, 'treeCreate'], $this->treeMutationSchema(['parent_id', 'name'])),
             $this->tool('cms_tree_update', 'Редактирование и публикация раздела cms_tree.', 'cms.tree.write', [$tree, 'treeUpdate'], $this->treeMutationSchema(['id'])),
             $this->tool('cms_tree_validate', 'Проверка раздела и его дополнительных полей без сохранения.', 'cms.tree.write', [$tree, 'treeValidate'], $this->treeMutationSchema()),
             $this->tool('cms_tree_type_list', 'Доступные типы разделов cms_tree_type.', 'cms.tree.read', [$tree, 'treeTypeList'], $this->listSchema()),
@@ -109,7 +109,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
                 'content_id' => ['type' => 'integer', 'description' => 'Необязательно: проверить, что поле привязано к этому cms_content.'],
                 'cms_site_id' => ['type' => 'integer'],
             ], ['id'])),
-            $this->tool('cms_content_property_component_list', 'Компоненты характеристик (тип поля): id, value_type (S строка, N число, B да/нет, L список, E элемент, T раздел, A файл), множественность и настройки по умолчанию. Читайте перед созданием характеристики.', 'cms.content.read', [$content, 'contentPropertyComponentList'], $this->objectSchema()),
+            $this->tool('cms_content_property_component_list', 'Компоненты характеристик (тип поля): id, value_type (S строка, N число, B да/нет, L список, E элемент, T раздел, A файл; другие буквы — виды от других пакетов, value_hint говорит, как их заполнять), множественность и настройки по умолчанию. Читайте перед созданием характеристики.', 'cms.content.read', [$content, 'contentPropertyComponentList'], $this->objectSchema()),
             $this->tool('cms_content_property_create', 'Создание характеристики (дополнительного поля) контента, как в администрировании «Характеристики»; только администратор. Сначала выберите component через cms_content_property_component_list и проверьте, что такой характеристики ещё нет (cms_content_property_list с q). Для списка затем добавьте варианты через cms_content_property_enum_create(_batch).', 'cms.content.write', [$content, 'contentPropertyCreate'], $this->contentPropertyMutationSchema()),
             $this->tool('cms_content_property_update', 'Частичное редактирование характеристики; только администратор. content_ids и tree_ids, если переданы, заменяют привязки целиком. Списку с вариантами нельзя сменить компонент на не-списочный.', 'cms.content.write', [$content, 'contentPropertyUpdate'], $this->contentPropertyMutationSchema(true)),
             $this->tool('cms_content_property_enum_list', 'Поиск и пагинация вариантов значения одного дополнительного поля.', 'cms.content.read', [$content, 'contentPropertyEnumList'], $this->objectSchema([
@@ -134,7 +134,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_content_property_enum_update', 'Редактирование варианта списочной характеристики; только администратор.', 'cms.content.write', [$content, 'contentPropertyEnumUpdate'], $this->contentPropertyEnumMutationSchema(true)),
             $this->tool('cms_content_element_list', 'Список публикаций cms_content_element.', 'cms.content.read', [$content, 'elementList'], $this->listSchema(['content_id' => ['type' => 'integer'], 'tree_id' => ['type' => 'integer'], 'cms_site_id' => ['type' => 'integer'], 'active' => ['type' => 'string'], 'external_id' => ['type' => 'string']])),
             $this->tool('cms_content_element_get', 'Карточка публикации, URL, файлы и дополнительные поля.', 'cms.content.read', [$content, 'elementGet'], $this->idSchema()),
-            $this->tool('cms_content_element_create', 'Создание публикации в черновике.', 'cms.content.write', [$content, 'elementCreate'], $this->mutationSchema(['content_id', 'name'])),
+            $this->tool('cms_content_element_create', 'Создание публикации в черновике. Обязательные поля (is_required) передаются сразу в properties: без них записи не будет, а ответ назовёт все недостающие.', 'cms.content.write', [$content, 'elementCreate'], $this->mutationSchema(['content_id', 'name'])),
             $this->tool('cms_content_element_update', 'Редактирование и публикация существующей публикации.', 'cms.content.write', [$content, 'elementUpdate'], $this->mutationSchema(['id'])),
             $this->tool('cms_content_element_validate', 'Проверка публикации и дополнительных полей без сохранения.', 'cms.content.write', [$content, 'elementValidate'], $this->mutationSchema()),
             $this->tool('cms_content_element_join_get', 'Связи публикации (вкладка «Связи» в администрировании): элементы общей группы cms_content_model по типам контента — например, товары акции. Карточка товара и публикации выводят их как «Связанные …».', 'cms.content.read', [$content, 'elementJoinGet'], $this->objectSchema([
@@ -204,7 +204,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             'name' => ['type' => 'string'],
             'external_id' => ['type' => 'string'],
             'attributes' => ['type' => 'object'],
-            'properties' => ['type' => 'object'],
+            'properties' => ['type' => 'object', 'description' => 'Дополнительные поля: код поля => значение, у множественного — массив. Поля и value_hint — в cms_content_property_list. При правке проверяются только переданные; обязательное очистить нельзя.'],
             'publish' => ['type' => 'boolean'],
             'image_ids' => [
                 'type' => 'array',

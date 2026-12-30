@@ -387,6 +387,19 @@ real callbacks against a local site and rolls back every change.
 - Element joins: `cms_content_element_join_get`, `cms_content_element_join`,
   `cms_content_element_join_detach`.
 
+Required properties (`services/RecordProperties`, records and sections only):
+
+- creating without them is refused by one answer: codes, names and what to pass; the type of a new section is taken from its parent, as on saving;
+- an update answers only for the properties it passes: another empty required one of an old record does not stop it, clearing a required one does;
+- the check runs before the record itself is saved, and `*_validate` uses the same method, so both say the same;
+- a switched-off property is not required; a property of selected sections is required only there;
+- `ShopProductService` keeps `AbstractCmsService::saveProperties()`: an exchange of products must not stop at a new required property.
+
+A kind of property from another package may have two optional methods in its handler: `fromApi($value)` reads the value
+(`UserException` — why it does not fit) and `getApiHint(): string` says what to pass. The hint is answered as `value_hint`.
+There is no interface on purpose: the handler is loaded without this package too.
+Test: `REQUIRED_PROPERTIES_TEST=local php tests/required-properties.php`.
+
 Element joins are the administration «Связи» tab: a flat group
 `cms_content_model`, referenced by `cms_content_element.cms_content_model_id`.
 Every element of a group is related to every other one; storefront templates
