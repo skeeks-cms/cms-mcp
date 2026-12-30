@@ -280,6 +280,7 @@ Retry with the returned confirmation flag only after explicit approval.
 - `ShopStoreService`: stores, warehouses, suppliers (`ShopStore.is_supplier=1`) and `ShopStoreProduct` positions.
 - `ShopStoreMovementService`: inventory documents and movement rows; the only MCP path that changes stock quantity.
 - `ShopCatalogReferenceService`: brands, collections and collection stickers.
+- `ShopSettingsService`: settings of the shop, deliveries and ways of payment; `ShopHandlerSettings`: what of a payment or delivery service may be seen and changed.
 - `Form2Service`: optional `skeeks/cms-module-form2` forms, dynamic fields,
   enum values, safe submission management and statistics.
 - `CrmReadService`: the CRM read model for AI clients — client history in one
@@ -672,6 +673,25 @@ transaction through `McpComponent::executeTool()`.
 - `shop_store_doc_move` and `shop_store_product_move` rows; movement rows can
   only be created or edited while their document is not approved;
 - `shop_brand`, `shop_collection`, `shop_collection_sticker`.
+
+`shop_settings_get` and `shop_settings_update` (`ShopSettingsService`) are «Настройки магазина», «Способы доставки» and
+«Способы оплаты» of administration: the same models, the same administrator role, the site of the request only.
+
+- One tool reads, one writes. A new setting is a line of `ShopSettingsService::SETTINGS`: the schema, the explanation, the
+  check and the answer come from it. Do not add a tool per entity.
+- Keys never pass the API. `ShopHandlerSettings` opens a field of a handler only when it is known not to be a key: yes/no, a
+  choice from a list, or a name of `OPEN`. A field of an unknown package is closed until it is listed; addresses of gateways
+  are closed as well, another address would receive the keys. Never return `component_config`: the form of a delivery stores
+  the whole record inside it, nested settings and keys included.
+- Settings are merged into the stored ones, never replaced; a handler of a record with keys is not changed.
+- A refusal is a `UserException` that names the field and never the passed value: refusals are logged, and there are
+  addresses of people among the settings. Anything else is caught by `guarded()`: the text of a database error carries the
+  row, only its class and place are logged.
+- All in one transaction that starts with the lock of the `cms_site` row (a new site has no `shop_site` row yet). A dry run goes the same way and rolls back.
+  The cache of settings is dropped after the end of the transaction, not only by the models inside it.
+- Only the passed attributes are validated and written: an old value that would not pass today does not block the rest.
+
+Test: `SHOP_SETTINGS_TEST=local php tests/shop-settings.php`; `tests/shop-settings-faults.php` breaks every rule on purpose.
 
 Never mutate `shop_store_product.quantity` directly. Use
 `shop_store_doc_move_create_full`, then explicitly approve the document. Product

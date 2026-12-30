@@ -125,6 +125,45 @@ form, fields and enum options atomically. Read the result through
 session, cookie and raw request dumps; updates are limited to status and the
 manager comment.
 
+### Settings of a shop, deliveries and payments
+
+Two tools of `skeeks/cms-shop`, for the administrator only:
+
+- `shop_settings_get` (`cms.shop.settings.read`) — the settings of the shop («Настройки магазина»), its ways of
+  payment and deliveries, what every field means, the installed payment and delivery services, and `warnings`: what
+  keeps a buyer from placing an order;
+- `shop_settings_update` (`cms.shop.settings.write`) — changes any of them in one call. Everything passed is saved, or
+  nothing is. `dry_run: true` answers the same and saves nothing.
+
+A typical shop — pick-up and a courier, payment on receipt:
+
+```json
+{
+  "settings": {"order_required_fields": ["phone", "first_name"], "notify_emails": ["orders@example.com"]},
+  "pay_systems": [{"name": "Оплата при получении", "description": "Наличными или картой"}],
+  "deliveries": [
+    {"name": "Самовывоз", "handler": "pickup"},
+    {"name": "Курьер", "handler": "simple", "price": 300, "free_price_from": 5000, "pay_systems": ["Оплата при получении"]}
+  ]
+}
+```
+
+Two things of the shop have tools of their own: a pick-up point is a store with an address (`shop_store_create`), and
+prices need a default price type (`shop_type_price_create`, `is_default: true`). `warnings` says when either is missing.
+
+A record without `id` is created, with `id` — changed; only the passed fields change. A second record with the same name
+is refused, so a repeated call makes no twins. There is no deletion: `is_active: false` hides a record.
+
+Keys and passwords of payment and delivery services are never accepted and never returned: the answer says «заполнено»
+or «не заполнено» and gives `admin_url`, where an employee types them in. A service that lacks its keys is created with
+`is_active: false` and switched on after that.
+
+A key issued before these tools does not have the two scopes: the tools are absent from its list, a direct call is
+refused with `Missing OAuth scope`. Authorize the site again to get them (`skeeks-rest-login.ps1`).
+
+The collections mode belongs to a section of the catalog: `cms_tree_update` with `attributes`
+`shop_has_collections` and `shop_show_collections`.
+
 ### CRM contracts
 
 With a `skeeks/cms` that has the «Договоры» section, the CRM tools include contracts of
