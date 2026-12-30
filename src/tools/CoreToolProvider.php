@@ -317,7 +317,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             'enum' => [301, 302],
             'description' => 'HTTP status for an internal section redirect.',
         ];
-        $schema['properties']['attributes']['description'] = 'Section fields, including code, description_short, description_full, description_short_type, description_full_type, view_file, seo_h1, meta_title, redirect_tree_id and redirect_code. A new view_file must be a template the theme of the site really has.';
+        $schema['properties']['attributes']['description'] = 'Section fields, including code, description_short, description_full, description_short_type, description_full_type, view_file, seo_h1, meta_title, redirect_tree_id and redirect_code. A new view_file must be a template the theme of the site really has. A catalog section: shop_has_collections 1 — the section has collections of products, shop_show_collections 1 — it opens with collections, 0 — with products.';
         $schema['properties']['properties']['description'] = 'Values of additional properties defined for the section type. Standard section fields belong in attributes.';
         return $schema;
     }

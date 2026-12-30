@@ -236,6 +236,7 @@ class CmsTreeService extends AbstractCmsService
             'description_short_type', 'description_full_type', 'seo_h1', 'meta_title',
             'meta_description', 'meta_keywords', 'priority', 'active', 'is_index',
             'view_file', 'image_id', 'image_full_id', 'redirect_tree_id', 'redirect_code',
+            'shop_has_collections', 'shop_show_collections',
         ];
     }
 
