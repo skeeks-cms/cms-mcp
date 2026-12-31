@@ -97,13 +97,13 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
             $this->tool('cms_content_create', 'Создание вида содержимого (как «Настройки → Контент»): например «Дилеры» с кодом dealers. Только администратор. Код уникален на всей установке: сначала cms_content_list. Дальше добавьте поля через cms_content_property_create и записи через cms_content_element_create.', 'cms.content.write', [$content, 'contentCreate'], $this->contentMutationSchema()),
             $this->tool('cms_content_update', 'Частичное изменение вида содержимого; только администратор. Передавайте только изменяемые поля. На code опираются шаблоны и адресация из кода: у работающего вида содержимого его меняют только по прямой просьбе.', 'cms.content.write', [$content, 'contentUpdate'], $this->contentMutationSchema(true)),
             $this->tool('cms_content_property_list', 'Компактный пагинируемый список дополнительных полей. Настройки одного поля читайте через cms_content_property_get, варианты — через cms_content_property_enum_list.', 'cms.content.read', [$content, 'contentPropertyList'], $this->objectSchema([
-                'content_id' => ['type' => 'integer'],
-                'q' => ['type' => 'string'],
+                'content_id' => ['type' => 'integer', 'description' => 'Вид содержимого. Без него — все поля сайта: код уникален среди них.'],
+                'q' => ['type' => 'string', 'description' => 'Часть названия или кода.'],
                 'is_active' => ['type' => ['boolean', 'integer']],
                 'include_settings' => ['type' => 'boolean', 'description' => 'По умолчанию false; может заметно увеличить ответ.'],
                 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
                 'offset' => ['type' => 'integer', 'minimum' => 0],
-            ], ['content_id'])),
+            ])),
             $this->tool('cms_content_property_get', 'Одно дополнительное поле (характеристика) вместе с component_settings, привязками content_ids/tree_ids и числом вариантов enums_total. Без content_id ищется среди характеристик сайта.', 'cms.content.read', [$content, 'contentPropertyGet'], $this->objectSchema([
                 'id' => ['type' => 'integer'],
                 'content_id' => ['type' => 'integer', 'description' => 'Необязательно: проверить, что поле привязано к этому cms_content.'],

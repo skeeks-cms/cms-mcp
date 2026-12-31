@@ -82,10 +82,12 @@ compact and paginated; fetch one heavy component configuration through
 Content properties (administration «Характеристики», `cms_content_property`)
 can be created and edited by an administrator. Read
 `cms_content_property_component_list` first, look for an existing property with
-`cms_content_property_list` (`q`), then call `cms_content_property_create` with
+`cms_content_property_list` (`q`; without `content_id` — all fields of the site), then call `cms_content_property_create` with
 `name`, `component` and `content_ids` (plus `code`, `component_settings`,
 `tree_ids`, shop flags `is_offer_property`, `is_img_offer_property`,
-`is_sticker`). The component determines `property_type` (S, N, B, L, E, T, A)
+`is_sticker`). The component determines `property_type` (S, N, B, L, E, T, A;
+other packages add their own letters, for example V and C for a shop brand and
+collection, and explain the value in `value_hint`)
 and multiplicity; settings are validated by the component and stored as its
 `toArray()`, exactly as administration does. `cms_content_property_update` is
 partial; `content_ids`/`tree_ids` replace bindings when present. List variants

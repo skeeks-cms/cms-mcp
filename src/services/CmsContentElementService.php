@@ -167,11 +167,17 @@ class CmsContentElementService extends AbstractCmsService
 
     public function contentPropertyList(array $arguments): array
     {
-        $content = CmsContent::findOne((int)$arguments['content_id']);
-        if (!$content) {
-            throw new Exception('cms_content not found.');
+        if (empty($arguments['content_id'])) {
+            // Без вида содержимого — все поля сайта: код уникален среди них всех, и занят ли он, иначе не узнать.
+            $query = CmsContentProperty::find();
+            $this->applyContentPropertySiteScope($query, $this->findSite($arguments), CmsContentProperty::tableName());
+        } else {
+            $content = CmsContent::findOne((int)$arguments['content_id']);
+            if (!$content) {
+                throw new Exception('cms_content not found.');
+            }
+            $query = $content->getCmsContentProperties();
         }
-        $query = $content->getCmsContentProperties();
         if (!empty($arguments['q'])) {
             $query->andWhere(['or',
                 ['like', CmsContentProperty::tableName().'.name', (string)$arguments['q']],

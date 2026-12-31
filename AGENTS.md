@@ -348,7 +348,7 @@ of truth is MCP `tools/list`.
   site: it belongs to the whole installation. `tree_type_ids` are required on create and replace the bindings; the code is unique in the
   installation (the rule of the model). No delete tools: a property is switched off.
   Test: `TREE_PROPERTIES_TEST=local php tests/tree-properties.php`.
-- Content: `cms_content_type_list`, `cms_content_type_get`, `cms_content_list`, `cms_content_get`, compact `cms_content_property_list`, targeted `cms_content_property_get` and paginated `cms_content_property_enum_list`.
+- Content: `cms_content_type_list`, `cms_content_type_get`, `cms_content_list`, `cms_content_get`, compact `cms_content_property_list` (`content_id` is optional), targeted `cms_content_property_get` and paginated `cms_content_property_enum_list`.
 - Content properties: `cms_content_property_component_list`,
   `cms_content_property_create`, `cms_content_property_update`,
   `cms_content_property_enum_get`, `cms_content_property_enum_create`,
@@ -394,7 +394,8 @@ Required properties (`services/RecordProperties`, records and sections only):
 - an update answers only for the properties it passes: another empty required one of an old record does not stop it, clearing a required one does;
 - the check runs before the record itself is saved, and `*_validate` uses the same method, so both say the same;
 - a switched-off property is not required; a property of selected sections is required only there;
-- `ShopProductService` keeps `AbstractCmsService::saveProperties()`: an exchange of products must not stop at a new required property.
+- `ShopProductService` keeps `AbstractCmsService::saveProperties()`: a product saved without `properties` is not stopped by a new required property.
+  With `properties` all required ones are still checked, as before.
 
 A kind of property from another package may have two optional methods in its handler: `fromApi($value)` reads the value
 (`UserException` — why it does not fit) and `getApiHint(): string` says what to pass. The hint is answered as `value_hint`.

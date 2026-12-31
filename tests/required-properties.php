@@ -48,6 +48,9 @@ try {
     $kinds = array_column($call('cms_content_property_component_list', [])['items'], null, 'id');
     check($kinds['ColorFromAnotherPackage']['value_hint'] === 'цвет: red или green' && !isset($kinds[PropertyTypeBool::class]['value_hint']), 'And in the catalog of kinds');
 
+    $all = $call('cms_content_property_list', ['q' => $x]);
+    check(count($all['items']) === 5 && count($call('cms_content_property_list', ['q' => $x, 'content_id' => $kind])['items']) === 5, 'Properties of the whole site: whether a code is taken');
+
     $new = ['content_id' => $kind, 'name' => 'Новая'];
     $count = static function () use ($kind) { return (int)CmsContentElement::find()->andWhere(['content_id' => $kind])->count(); };
     foreach ([$new, $new + ['properties' => []], $new + ['properties' => [$x.'city' => ' ', $x.'kind' => ['']]]] as $try) {
