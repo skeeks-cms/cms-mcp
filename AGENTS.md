@@ -244,7 +244,16 @@ Retry with the returned confirmation flag only after explicit approval.
 ## Domain services
 
 - `CmsSiteService`: sites, active theme and effective theme context.
-- `CmsComponentSettingsService`: component discovery and effective settings.
+- `CmsComponentSettingsService`: component discovery and effective settings, for an administrator only
+  (`PERMISSION_ROLE_ADMIN_ACCESS`, the right of that section of administration, never a list of roles; an employee still
+  reads the records of his own level: `_get` with his `user_id`). Every value leaves the service through
+  `ComponentSettingValues`: a key or a password is told as «заполнено» / «не заполнено», in a saved record of any
+  level, in effective settings, in nested arrays, in the answer after a change and in refusals. A field declared in
+  `skeeks\*` is open unless its name or value looks like a key; a field declared elsewhere, and a setting of a nested
+  handler (an array with `class`), is closed until something known says it is not a key. A mark sent back keeps the
+  saved value (`kept_settings`), a new key is taken and never shown. A new setting of our packages whose name does
+  not tell that it is a key goes to `SECRET`; an ordinary one that only looks like a key goes to `PLAIN`.
+  Tests: `component-setting-values.php` (no site needed, PHP 7.4), `component-settings.php`, `component-settings-faults.php`.
 - `CmsTreeService`: sections, section types, properties, drafts and publication.
 - `CmsContentElementService`: content types, publications, content properties and their enum values.
 - `CmsRevisionService`: pieces of texts and their history over the core `siteRevisions`.

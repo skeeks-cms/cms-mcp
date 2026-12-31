@@ -83,7 +83,7 @@ class ShopHandlerSettings
         $labels = $this->handler->attributeLabels();
         $hints = $this->handler->attributeHints();
         $fields = [];
-        foreach ($this->flat($form) as $name => $field) {
+        foreach (self::flat($form) as $name => $field) {
             if (!in_array($name, $safe, true)) {
                 continue;
             }
@@ -284,12 +284,12 @@ class ShopHandlerSettings
     }
 
     /** Группы формы раскрываются, оформление отбрасывается. */
-    private function flat(array $form): array
+    public static function flat(array $form): array
     {
         $result = [];
         foreach ($form as $name => $field) {
             if (is_array($field) && isset($field['fields'])) {
-                $result += $this->flat((array)$field['fields']);
+                $result += self::flat((array)$field['fields']);
             } elseif (is_int($name)) {
                 if (is_string($field)) {
                     $result[$field] = [];

@@ -6,14 +6,22 @@ use skeeks\cms\base\Component as CmsComponent;
 use skeeks\cms\models\CmsComponentSettings;
 use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsUser;
+use skeeks\cms\rbac\CmsManager;
 use skeeks\yii2\config\ConfigBehavior;
 use yii\base\Component;
 use yii\base\Exception;
+use yii\base\UserException;
+use yii\web\ForbiddenHttpException;
 
+/**
+ * Настройки компонентов — раздел «Настройки» администрирования: то же право и те же записи. Ключи и пароли наружу не идут (ComponentSettingValues):
+ * ни в ответе, ни в тексте отказа, который попадает и в журнал вызовов.
+ */
 class CmsComponentSettingsService extends AbstractCmsService
 {
     public function settingsList(array $arguments): array
     {
+        $this->assertAdministrator();
         $components = [];
         foreach (\Yii::$app->getComponents(true) as $id => $config) {
             try {
@@ -21,7 +29,7 @@ class CmsComponentSettingsService extends AbstractCmsService
             } catch (\Throwable $e) {
                 continue;
             }
-            if ($component instanceof CmsComponent || ($component instanceof Component && $component->getBehavior(ConfigBehavior::class))) {
+            if ($this->isConfigurable($component)) {
                 $components[] = [
                     'id' => $id,
                     'class' => get_class($component),
@@ -30,11 +38,15 @@ class CmsComponentSettingsService extends AbstractCmsService
             }
         }
         $query = CmsComponentSettings::find()->andFilterWhere(['cms_site_id' => $arguments['cms_site_id'] ?? null]);
-        return ['components' => $components, 'settings' => $this->page($query, $arguments)];
+        return ['components' => $components, 'settings' => $this->page($query, $arguments, [$this, 'settingsData'])];
     }
 
     public function settingsGet(array $arguments): array
     {
+        // Своё личное сотрудник читает и без права на раздел: в ответе только записи его уровня.
+        if (!$this->isOwn($arguments)) {
+            $this->assertAdministrator();
+        }
         $componentName = $arguments['component'];
         try {
             $componentName = get_class($this->resolveComponent($componentName));
@@ -47,12 +59,17 @@ class CmsComponentSettingsService extends AbstractCmsService
         if (array_key_exists('user_id', $arguments)) {
             $query->andWhere(['user_id' => $arguments['user_id']]);
         }
-        return ['items' => array_map([$this, 'recordData'], $query->all())];
+        return ['items' => array_map([$this, 'settingsData'], $query->all())];
     }
 
     public function settingsEffective(array $arguments): array
     {
+        $this->assertAdministrator();
         $component = $this->resolveComponent($arguments['component']);
+        if (!$this->isConfigurable($component)) {
+            throw new UserException('Это не компонент с настройками. Какие есть — cms_component_settings_list.');
+        }
+        $shown = new ComponentSettingValues(get_class($component), $component);
         if ($component instanceof CmsComponent) {
             if (!empty($arguments['cms_site_id'])) {
                 $component->cmsSite = CmsSite::findOne((int)$arguments['cms_site_id']);
@@ -65,7 +82,7 @@ class CmsComponentSettingsService extends AbstractCmsService
             foreach ($component->attributes() as $attribute) {
                 $values[$attribute] = $component->getAttribute($attribute);
             }
-            return ['id' => $arguments['component'], 'class' => get_class($component), 'settings' => $values];
+            return ['id' => $arguments['component'], 'class' => get_class($component), 'settings' => $shown->show($values)];
         }
 
         $values = [];
@@ -74,7 +91,7 @@ class CmsComponentSettingsService extends AbstractCmsService
                 $values[$property->getName()] = $property->getValue($component);
             }
         }
-        return ['id' => $arguments['component'], 'class' => get_class($component), 'settings' => $values];
+        return ['id' => $arguments['component'], 'class' => get_class($component), 'settings' => $shown->show($values)];
     }
 
     public function settingsUpdate(array $arguments): array
@@ -83,6 +100,7 @@ class CmsComponentSettingsService extends AbstractCmsService
             throw new Exception('OAuth CMS user is required.');
         }
 
+        $this->assertAdministrator();
         $component = $this->resolveComponent($arguments['component']);
         if (!$component instanceof CmsComponent) {
             throw new Exception('Only SkeekS CMS components support settings updates.');
@@ -101,6 +119,8 @@ class CmsComponentSettingsService extends AbstractCmsService
         $override = $site->is_default ? CmsComponent::OVERRIDE_DEFAULT : CmsComponent::OVERRIDE_SITE;
         $overridePath = $component->overridePath;
 
+        $shown = new ComponentSettingValues(get_class($component), $component);
+        $kept = [];
         $component->cmsSite = $site;
         $component->overridePath = $override == CmsComponent::OVERRIDE_DEFAULT
             ? [CmsComponent::OVERRIDE_DEFAULT]
@@ -115,11 +135,29 @@ class CmsComponentSettingsService extends AbstractCmsService
                 throw new Exception('Unknown or read-only component settings: '.implode(', ', $unknown));
             }
 
-            $component->setAttributes($attributes);
-            $component->setOverride($override);
-            if (!$component->save(true, array_keys($attributes))) {
-                throw new Exception('Component settings validation failed: '.$this->errorsArray($component->errors));
+            // Прежние ключи: в тексте отказа не должно быть и их.
+            $shown->show($component->getAttributes($allowed));
+            foreach ($attributes as $name => $value) {
+                $saved = $component->canGetProperty($name) ? $component->{$name} : null;
+                // Прочитанное вернули обратно: пометка на месте ключа — не новое значение.
+                if (ComponentSettingValues::hasMarks($value) && ($shown->showOne($name, $saved) === $value || $shown->restore($name, $value, $saved) === $saved)) {
+                    unset($attributes[$name]);
+                    $kept[] = $name;
+                    continue;
+                }
+                $attributes[$name] = $shown->restore($name, $value, $saved);
+                $shown->showOne($name, $attributes[$name]);
             }
+
+            if ($attributes) {
+                $component->setAttributes($attributes);
+                $component->setOverride($override);
+                if (!$component->save(true, array_keys($attributes))) {
+                    throw new Exception('Component settings validation failed: '.$shown->errors($component->errors, $attributes));
+                }
+            }
+        } catch (\Throwable $e) {
+            throw $this->withoutValues($e, $shown);
         } finally {
             $component->overridePath = $overridePath;
             $component->refresh();
@@ -136,8 +174,11 @@ class CmsComponentSettingsService extends AbstractCmsService
             'cms_site_id' => (int)$site->id,
             'override' => $override,
             'changed_settings' => array_keys($attributes),
-            'effective_settings' => $values,
+            'effective_settings' => $shown->show($values),
         ];
+        if ($kept) {
+            $result['kept_settings'] = $kept;
+        }
 
         if ($override == CmsComponent::OVERRIDE_DEFAULT) {
             $siteSettings = CmsComponentSettings::findByComponentSite($component, $site)->one();
@@ -149,6 +190,45 @@ class CmsComponentSettingsService extends AbstractCmsService
         }
 
         return $result;
+    }
+
+    /** Сохранённая запись; её компонент может быть уже не установлен. */
+    public function settingsData(CmsComponentSettings $model): array
+    {
+        $data = $this->recordData($model);
+        $value = $data['value'] ?? null;
+        $data['value'] = (new ComponentSettingValues((string)$model->component))->show(is_array($value) ? $value : ($value === null || $value === '' ? [] : ['value' => $value]));
+        return $data;
+    }
+
+    protected function isOwn(array $arguments): bool
+    {
+        return \Yii::$app->user->id && isset($arguments['user_id']) && (string)$arguments['user_id'] === (string)\Yii::$app->user->id;
+    }
+
+    /** То же право, которым закрыт раздел «Настройки» в администрировании (AdminSettingsController, AdminComponentSettingsController): роли здесь не перечисляются. */
+    protected function assertAdministrator(): void
+    {
+        if (!\Yii::$app->user->id || !\Yii::$app->user->can(CmsManager::PERMISSION_ROLE_ADMIN_ACCESS)) {
+            throw new ForbiddenHttpException('Настройки компонентов видит и меняет только администратор, как раздел «Настройки» в админке. У сотрудника, от имени которого подключена интеграция, нет права «Возможности администратора».'
+                .' Попросите администратора сайта изменить настройку или подключить интеграцию от его имени. Повторять запрос не нужно: ответ будет тем же. Ничего не изменено.');
+        }
+    }
+
+    protected function isConfigurable($component): bool
+    {
+        return $component instanceof CmsComponent || ($component instanceof Component && $component->getBehavior(ConfigBehavior::class));
+    }
+
+    /** Ошибка базы несёт в тексте весь запрос, ошибка чужого кода — что угодно. */
+    protected function withoutValues(\Throwable $e, ComponentSettingValues $shown): \Throwable
+    {
+        if ($e instanceof \yii\db\Exception || $e instanceof \PDOException || $e instanceof \Error) {
+            \Yii::error('Настройки компонента: '.get_class($e).' в '.basename($e->getFile()).':'.$e->getLine(), static::class);
+            return new UserException('Настройки не сохранены: внутренняя ошибка, место записано в журнал сайта.');
+        }
+        $text = $shown->clean($e->getMessage());
+        return $text === $e->getMessage() ? $e : new Exception($text);
     }
 
     protected function resolveComponent(string $id)
