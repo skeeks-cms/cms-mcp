@@ -166,6 +166,19 @@ refused with `Missing OAuth scope`. Authorize the site again to get them (`skeek
 The collections mode belongs to a section of the catalog: `cms_tree_update` with `attributes`
 `shop_has_collections` and `shop_show_collections`.
 
+### Brands, collections and sections of several sites
+
+Brands and collections are one directory for all sites of an installation. `shop_brand_list` and `shop_collection_list`
+return all of it, so a record that exists is not created twice. What belongs to this site is marked
+`is_shown_on_site` and comes first, `shown_products_count` is the number of its products this site shows now, and
+`site` tells how many records are others. `shown_on_site: true` leaves only those of this site. It needs
+`skeeks/cms-shop` 3.2.7.64 or later; with an older one the answer is as before.
+
+`cms_tree_list` without `cms_site_id` returns sections of all sites: each has `is_this_site`, and `site` tells how many
+are foreign.
+
+The texts and pictures of a brand or a collection are written at once and are not a part of a change set.
+
 ### CRM contracts
 
 With a `skeeks/cms` that has the «Договоры» section, the CRM tools include contracts of

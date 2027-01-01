@@ -64,7 +64,7 @@ class CoreToolProvider extends Component implements McpToolProviderInterface
                 'attributes' => ['type' => 'object', 'description' => 'Только изменяемые safe-атрибуты. CmsSeoComponent: header_content для head, countersContent для конца body.'],
             ], ['component', 'attributes'])),
 
-            $this->tool('cms_tree_list', 'Список разделов cms_tree с фильтрами.', 'cms.tree.read', [$tree, 'treeList'], $this->listSchema(['cms_site_id' => ['type' => 'integer'], 'pid' => ['type' => 'integer'], 'tree_type_id' => ['type' => 'integer'], 'active' => ['type' => 'string']])),
+            $this->tool('cms_tree_list', 'Список разделов cms_tree с фильтрами. Без cms_site_id — разделы всех сайтов установки.', 'cms.tree.read', [$tree, 'treeList'], $this->listSchema(['cms_site_id' => ['type' => 'integer', 'description' => 'Разделы одного сайта. Номер этого сайта — cms_site_context_get; свой раздел в ответе — is_this_site.'], 'pid' => ['type' => 'integer'], 'tree_type_id' => ['type' => 'integer'], 'active' => ['type' => 'string']])),
             $this->tool('cms_tree_get', 'Карточка раздела cms_tree, URL и дополнительные поля.', 'cms.tree.read', [$tree, 'treeGet'], $this->idSchema()),
             $this->tool('cms_tree_resolve', 'Поиск раздела по id, URL-пути или коду.', 'cms.tree.read', [$tree, 'treeResolve'], $this->objectSchema(['id' => ['type' => 'integer'], 'path' => ['type' => 'string'], 'code' => ['type' => 'string'], 'cms_site_id' => ['type' => 'integer']])),
             $this->tool('cms_tree_create', 'Создание дочернего раздела cms_tree в черновике. Обязательные поля типа раздела передаются сразу в properties.', 'cms.tree.write', [$tree, 'treeCreate'], $this->treeMutationSchema(['parent_id', 'name'])),

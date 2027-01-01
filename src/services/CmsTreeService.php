@@ -7,6 +7,7 @@ use skeeks\cms\models\CmsTreeType;
 use skeeks\cms\revision\Revisions;
 use yii\base\Exception;
 use yii\base\UserException;
+use yii\db\ActiveQuery;
 
 class CmsTreeService extends AbstractCmsService
 {
@@ -20,7 +21,25 @@ class CmsTreeService extends AbstractCmsService
                 $query->andWhere([$key => $arguments[$key]]);
             }
         }
-        return $this->page($query->orderBy(['level' => SORT_ASC, 'priority' => SORT_ASC]), $arguments, [$this, 'treeData']);
+        $others = $this->otherSites($query, $arguments);
+
+        return $this->page($query->orderBy(['level' => SORT_ASC, 'priority' => SORT_ASC]), $arguments, [$this, 'treeData']) + $others;
+    }
+
+    /** Without cms_site_id the list holds the sections of all sites of the installation: the answer says so, once. */
+    private function otherSites(ActiveQuery $query, array $arguments): array
+    {
+        $site = \Yii::$app->skeeks->site;
+        if (!$site || isset($arguments['cms_site_id'])) {
+            return [];
+        }
+        $others = (int)(clone $query)->andWhere(['<>', CmsTree::tableName().'.cms_site_id', $site->id])->count();
+
+        return $others ? ['site' => [
+            'cms_site_id' => (int)$site->id,
+            'others' => $others,
+            'hint' => "others — разделы других сайтов установки: у них is_this_site=false, и на этом сайте они не открываются. Убрать их — cms_site_id={$site->id}.",
+        ]] : [];
     }
 
     public function treeGet(array $arguments): array
@@ -216,6 +235,7 @@ class CmsTreeService extends AbstractCmsService
         $data = array_merge($tree->toArray(), [
             'url' => $tree->absoluteUrl,
             'published' => $tree->active === 'Y',
+            'is_this_site' => (int)$tree->cms_site_id === (int)(\Yii::$app->skeeks->site->id ?? 0),
         ]);
         if ($details) {
             if (\Yii::$app->request instanceof \yii\web\Request) {
