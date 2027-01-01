@@ -29,6 +29,10 @@ class WorkTime
     /** @return array|null в виде, который сохраняет форма администрирования; null — режима нет */
     public static function of($value): ?array
     {
+        // Тот же список строкой JSON принимался и раньше.
+        if (is_string($value) && is_array($list = json_decode($value, true))) {
+            $value = $list;
+        }
         if ($value === null || $value === '' || $value === []) {
             return null;
         }

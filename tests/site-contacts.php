@@ -72,7 +72,9 @@ try {
     check(!isset($tools['cms_site_domain_update']->getInputSchema()['properties']['is_active']), 'домен не скрывают');
     // Режим работы: один вид у сайта, адреса и склада, непонятное не сохраняется
     $hours = [['day' => [1, 2], 'startHour' => 9, 'endHour' => 19]]; $kept = [['day' => ['1', '2'], 'startHour' => '09', 'startMinutes' => '00', 'endHour' => '19', 'endMinutes' => '00']];
-    $targets = ['cms_site_update' => ['id' => $siteId], 'cms_site_address_update' => ['id' => $address['id']]];
+    // Свой сайт: строку основного держали бы до конца, и соседние испытания встретились бы на ней.
+    Yii::$app->db->createCommand()->insert('cms_site', ['name' => 'Проверка режима', 'is_active' => 0])->execute();
+    $targets = ['cms_site_update' => ['id' => (int)Yii::$app->db->lastInsertID], 'cms_site_address_update' => ['id' => $address['id']]];
     if (isset($tools['shop_store_create'])) {
         $store = $call('shop_store_create', ['name' => 'Проверка', 'is_active' => true, 'is_supplier' => false, 'attributes' => ['address' => 'Проверочная улица, 6', 'is_sync_external' => false]]);
         check((int)$store['is_active'] === 1 && (int)$store['is_supplier'] === 0 && (int)$store['is_sync_external'] === 0 && $store['address'] === 'Проверочная улица, 6', 'склад: да и нет, адрес');
