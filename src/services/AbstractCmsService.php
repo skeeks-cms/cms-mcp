@@ -351,7 +351,7 @@ abstract class AbstractCmsService extends Component
             if (substr($attribute, -3) === '_at' && $value !== null && $value !== '' && !is_numeric($value)) {
                 $value = $this->timestamp($value);
             }
-            $model->{$attribute} = $value;
+            $model->{$attribute} = $attribute === 'work_time' ? WorkTime::of($value) : $value;
         }
     }
 

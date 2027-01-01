@@ -43,7 +43,7 @@ class ShopToolProvider extends Component implements McpToolProviderInterface
         $tools=array_merge($tools,$this->crud('shop_order','заказов и продаж','cms.shop.order',$order,'order','orderStats'));
         $tools=array_merge($tools,$this->crud('shop_order_item','товарных позиций заказа','cms.shop.order',$order,'item'));
         $tools=array_merge($tools,$this->crud('shop_order_status','статусов заказа','cms.shop.order',$order,'status'));
-        $tools=array_merge($tools,$this->crud('shop_store','магазинов и складов','cms.shop.store',$store,'store','storeStats'));
+        $tools=array_merge($tools,$this->crud('shop_store','магазинов и складов','cms.shop.store',$store,'store','storeStats',null,$this->storeFields()));
         $tools=array_merge($tools,$this->crud('shop_store_supplier','поставщиков (shop_store с is_supplier=1)','cms.shop.store',$store,'supplier'));
         $tools=array_merge($tools,$this->crud('shop_store_product','товарных позиций поставщиков и складов','cms.shop.store',$store,'position','positionStats',$this->storeProductListSchema()));
         $tools[]=$this->tool('shop_store_product_resolve','Точный поиск одной складской позиции. Всегда используйте shop_store_id вместе с shop_product_id или external_id; не пролистывайте весь склад.','cms.shop.store.read',[$store,'positionResolve'],$this->storeProductResolveSchema());
@@ -121,6 +121,19 @@ class ShopToolProvider extends Component implements McpToolProviderInterface
         $schema=$this->listSchema();
         $schema['properties']+=$more+['is_active'=>['type'=>'boolean'],'shown_on_site'=>['type'=>'boolean','description'=>'true — только записи, чьи товары сейчас видны на этом сайте. Справочник общий для всех сайтов установки, без отбора отдаётся весь, свои первыми. Свои помечены is_shown_on_site, число таких товаров — shown_products_count.']];
         return $schema;
+    }
+
+    /** Поля склада или магазина: что увидит покупатель. Принимаются и на верхнем уровне, и в attributes. */
+    protected function storeFields(): array
+    {
+        return [
+            'name'=>['type'=>'string','description'=>'Название. Покупатель видит его на странице товара рядом с остатком: пишите «Магазин на Мира», а не «Склад».'],
+            'address'=>['type'=>['string','null'],'description'=>'Адрес, откуда забирать заказ: покупатель видит его на товаре и выбирает при самовывозе.'],
+            'work_time'=>\skeeks\cms\mcp\services\WorkTime::schema(),
+            'is_active'=>['type'=>['boolean','integer']],
+            'is_supplier'=>['type'=>['boolean','integer'],'description'=>'true — склад поставщика: оттуда не забирают.'],
+            'priority'=>['type'=>'integer'],
+        ];
     }
 
     /** Поля страницы бренда или коллекции: принимаются и на верхнем уровне, и в attributes. */

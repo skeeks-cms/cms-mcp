@@ -70,6 +70,22 @@ try {
     $point = $call('cms_site_address_update', ['id' => $address['id'], 'latitude' => null, 'longitude' => null]);
     check($point['latitude'] === null && $point['longitude'] === null, 'точка убрана');
     check(!isset($tools['cms_site_domain_update']->getInputSchema()['properties']['is_active']), 'домен не скрывают');
+    // Режим работы: один вид у сайта, адреса и склада, непонятное не сохраняется
+    $hours = [['day' => [1, 2], 'startHour' => 9, 'endHour' => 19]]; $kept = [['day' => ['1', '2'], 'startHour' => '09', 'startMinutes' => '00', 'endHour' => '19', 'endMinutes' => '00']];
+    $targets = ['cms_site_update' => ['id' => $siteId], 'cms_site_address_update' => ['id' => $address['id']]];
+    if (isset($tools['shop_store_create'])) {
+        $store = $call('shop_store_create', ['name' => 'Проверка', 'is_active' => true, 'is_supplier' => false, 'attributes' => ['address' => 'Проверочная улица, 6', 'is_sync_external' => false]]);
+        check((int)$store['is_active'] === 1 && (int)$store['is_supplier'] === 0 && (int)$store['is_sync_external'] === 0 && $store['address'] === 'Проверочная улица, 6', 'склад: да и нет, адрес');
+        foreach (['address', 'work_time', 'is_supplier'] as $name) { check(isset($tools['shop_store_update']->getInputSchema()['properties'][$name]['type']), "склад: $name в схеме"); }
+        $targets['shop_store_update'] = ['id' => $store['id']];
+    }
+    foreach ($targets as $tool => $where) {
+        check(strpos($tools[$tool]->getInputSchema()['properties']['work_time']['description'], 'startHour') !== false, "$tool: вид назван в схеме");
+        check($call($tool, $where + ['work_time' => $hours])['work_time'] == $kept, "$tool: режим сохранён");
+        refused(static function () use ($call, $tool, $where) { $call($tool, $where + ['work_time' => 'каждый день с 10 до 20']); }, "$tool: строка", 'startHour');
+        refused(static function () use ($call, $tool, $where) { $call($tool, $where + ['attributes' => ['work_time' => [['days' => [1], 'from' => '10:00']]]]); }, "$tool: чужие поля", 'нет поля days');
+        check(!$call($tool, $where + ['work_time' => null])['work_time'], "$tool: режим снят");
+    }
     echo "OK: $checks checks\n";
 } finally {
     $tx->rollBack();

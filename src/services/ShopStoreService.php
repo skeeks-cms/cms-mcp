@@ -65,7 +65,12 @@ class ShopStoreService extends AbstractCmsService
 
     protected function stores(array $a,bool $supplier): array { $q=ShopStore::find();$this->applyFilters($q,ShopStore::class,$a,['cms_site_id','is_active','is_sync_external']);if($supplier){$q->andWhere(['is_supplier'=>1]);}$this->applySearch($q,ShopStore::class,$a,['name','display_name','description_short','address','phone','email','external_id']);return $this->page($q->orderBy(['priority'=>SORT_ASC,'id'=>SORT_DESC]),$a,[$this,'storeData']); }
     protected function findSupplier(array $a): ShopStore { $m=$this->find(ShopStore::class,$a);if(!$m->is_supplier){throw new Exception('shop_store is not a supplier.');}return $m; }
-    protected function mutateStore(ShopStore $m,array $a,bool $supplier): array { $this->applyWritable($m,$a,$this->storeWritable);if($supplier){$m->is_supplier=1;}return $this->storeData($this->save($m,'Store validation failed'),true); }
+    protected function mutateStore(ShopStore $m,array $a,bool $supplier): array {
+        // Признаки у склада — числа, а в JSON их естественно писать как true и false.
+        $number=static function(array $x):array{foreach($x as $name=>$value){if(is_bool($value)&&strpos((string)$name,'is_')===0){$x[$name]=(int)$value;}}return $x;};
+        $a=$number($a);if(isset($a['attributes'])&&is_array($a['attributes'])){$a['attributes']=$number($a['attributes']);}
+        $this->applyWritable($m,$a,$this->storeWritable);if($supplier){$m->is_supplier=1;}return $this->storeData($this->save($m,'Store validation failed'),true);
+    }
     protected function mutatePosition(ShopStoreProduct $m,array $a,bool $details=true): array { if(isset($a['is_active'])&&is_bool($a['is_active'])){$a['is_active']=$a['is_active']?1:0;}if(isset($a['attributes'])&&is_array($a['attributes'])&&isset($a['attributes']['is_active'])&&is_bool($a['attributes']['is_active'])){$a['attributes']['is_active']=$a['attributes']['is_active']?1:0;}$this->applyWritable($m,$a,$this->positionWritable);return $details?$this->positionData($this->save($m,'Store product validation failed'),true):$this->positionReferenceData($this->save($m,'Store product validation failed')); }
     public function storeData(ShopStore $m,bool $details=false): array { $d=$this->recordData($m);if($details){$d['product_positions_count']=(int)$m->getShopStoreProducts()->count();}return $d; }
     public function positionData(ShopStoreProduct $m,bool $details=false): array { $d=$this->recordData($m);$d['store']=$m->shopStore?$this->recordData($m->shopStore):null;if($details){$d['product']=$m->shopProduct?$this->recordData($m->shopProduct):null;$d['moves']=array_map([$this,'recordData'],$m->shopStoreProductMoves);}return $d; }

@@ -632,8 +632,8 @@ class ShopSettingsService extends AbstractCmsService
             $result[] = 'Нет ни одного включённого способа доставки: заказ не оформить.';
         }
         foreach ($deliveries as $delivery) {
-            if ($delivery->component === 'pickup' && !ShopStore::find()->cmsSite()->active()->isSupplier(false)->exists()) {
-                $result[] = "Доставка id={$delivery->id}: забирать неоткуда, на сайте нет действующего склада или магазина с адресом (shop_store_create).";
+            if ($delivery->component === 'pickup' && !ShopStore::find()->cmsSite()->active()->isSupplier(false)->andWhere(['>', 'address', ''])->exists()) {
+                $result[] = "Доставка id={$delivery->id}: забирать неоткуда, на сайте нет действующего склада или магазина с адресом: shop_store_create или, если склад уже есть, address в shop_store_update.";
             }
             $links = $delivery->getShopPaySystems()->all();
             if ($links && !array_filter($links, $on)) {

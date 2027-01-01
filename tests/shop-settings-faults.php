@@ -63,6 +63,7 @@ $faults = [
 [$part, $of] = array_map('intval', explode('/', $argv[1] ?? '1/1'));
 $missed = 0; $done = 0; $no = 0;
 foreach ($faults as $what => [$file, $from, $to]) {
+    [$from, $to] = str_replace("\r\n", "\n", [$from, $to]); // на Windows git отдаёт файл с другими концами строк
     if ($no++ % $of !== $part - 1) { continue; }
     $dir = sys_get_temp_dir().'/ss-fault-'.getmypid();
     $code = str_replace("\r\n", "\n", file_get_contents(dirname(__DIR__).'/src/'.$file));

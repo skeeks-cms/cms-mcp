@@ -133,7 +133,9 @@ try {
     check(array_column($get()['deliveries'], 'id') === [$pickup, $courier] && $get()['deliveries'][0]['pay_systems_about'] === 'все включённые', 'The order of the call; no link — every payment');
     check($done['settings']->notify_emails['to'] === [MAIL], 'The answer gives the addresses');
     check((bool)preg_grep('~забирать неоткуда~u', $done['warnings']), 'Nowhere to take the goods from');
-    $add('shop_store', ['cms_site_id' => $site->id, 'name' => 'Точка', 'is_active' => 1]);
+    $point = $add('shop_store', ['cms_site_id' => $site->id, 'name' => 'Точка', 'is_active' => 1]);
+    check((bool)preg_grep('~забирать неоткуда.+shop_store_update~u', $get()['warnings']), 'A point without an address is not a place to take the goods from');
+    $db->createCommand()->update('shop_store', ['address' => 'Проверочная улица, 7'], ['cms_site_id' => $site->id, 'name' => 'Точка'])->execute();
     check(!preg_grep('~забирать неоткуда~u', $get()['warnings']), 'And now there is');
     $no($typical, 'A repeated call makes no twins', ['уже есть, id='.$pay]);
 
