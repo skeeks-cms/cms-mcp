@@ -158,6 +158,13 @@ is SMS and calls. Limits are a site setting (`communication.aiLimits`: 20 rows
 per call, 100 drafts and recipients and 20 API sends per user and day, 30 days
 between offers to a client).
 
+## Values with one form
+
+`work_time` goes through `services\WorkTime` in `AbstractCmsService::applyWritable()`, whatever record owns it: the form
+of the administration, the theme and the blocks. A JSON string of the same list is accepted as before. Do not add a
+second parser to a service. Lists of common directories (brands, collections, sections) say what belongs to this site
+(`is_shown_on_site`, `is_this_site`), and never call the rest foreign: a new brand has no products yet.
+
 ## Tool catalog versioning and client cache
 
 The tool catalog is self-describing and versioned at three levels:

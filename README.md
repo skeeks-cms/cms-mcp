@@ -163,6 +163,14 @@ or «не заполнено» and gives `admin_url`, where an employee types th
 A key issued before these tools does not have the two scopes: the tools are absent from its list, a direct call is
 refused with `Missing OAuth scope`. Authorize the site again to get them (`skeeks-rest-login.ps1`).
 
+Working hours (`work_time` of the site, its address and a store) have one form everywhere, described in the schemas;
+anything else is refused with an example. Fields of a store are named in its schema, `is_*` accept `true` and `false`.
+A pick-up delivery without an active store that has an address gives a warning.
+
+Order of work for a whole shop, from reading the site to one publication:
+[docs/shop-by-api.md](https://github.com/skeeks-cms/cms-site-blocks/blob/main/docs/shop-by-api.md) of
+`skeeks/cms-site-blocks`; the site returns it by `cms_view_source_get` with `source=guide`.
+
 The collections mode belongs to a section of the catalog: `cms_tree_update` with `attributes`
 `shop_has_collections` and `shop_show_collections`.
 
